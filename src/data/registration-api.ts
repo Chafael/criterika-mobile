@@ -1,4 +1,5 @@
 import { randomUUID } from 'expo-crypto';
+import { resolveApiRoot } from './api-configuration';
 
 export const registrationEnabled = Boolean(process.env.EXPO_PUBLIC_API_URL?.trim());
 
@@ -61,8 +62,11 @@ export function retainRegistrationKey(error: unknown) {
 export const createRegistrationKey = randomUUID;
 
 function apiRoot() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  return url?.endsWith('/api/v1') ? url : `${url}/api/v1`;
+  try {
+    return resolveApiRoot(process.env.EXPO_PUBLIC_API_URL, __DEV__);
+  } catch {
+    throw new RegistrationError('API_CONFIGURATION_INVALID');
+  }
 }
 
 function object(value: unknown): Record<string, unknown> {
