@@ -1,5 +1,6 @@
 import { fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { getRegistrationDocuments } from '@/data/registration-api';
 
 import CodigoAcceso from '@/app/(auth)/codigo-acceso';
 import CrearCuenta from '@/app/(auth)/crear-cuenta';
@@ -57,6 +58,28 @@ describe('Registro con API', () => {
     jest.clearAllMocks();
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    'http://api.example.test',
+    'https://user:secret@api.example.test',
+    'https://api.example.test?key=secret',
+  ])('no hace solicitudes con una URL insegura: %s', async (url) => {
+    const original = process.env.EXPO_PUBLIC_API_URL;
+    const fetcher = jest.spyOn(globalThis, 'fetch');
+
+    try {
+      process.env.EXPO_PUBLIC_API_URL = url;
+
+      await expect(getRegistrationDocuments()).rejects.toMatchObject({
+        code: 'API_CONFIGURATION_INVALID',
+        retryable: false,
+      });
+
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      process.env.EXPO_PUBLIC_API_URL = original;
+    }
+  });
 
   it('envía los documentos y consentimientos vigentes, reenvía el código e inicia sesión al verificar', async () => {
     const fetcher = jest

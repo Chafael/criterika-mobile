@@ -30,13 +30,13 @@ describe('PrimaryButton', () => {
     await render(<PrimaryButton label="Iniciar nivel" onPress={jest.fn()} />);
     const button = screen.getByRole('button', { name: 'Iniciar nivel' });
 
-    fireEvent(button, 'pressIn');
+    await fireEvent(button, 'pressIn');
     expect(timing).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ toValue: 4, duration: 100, useNativeDriver: true }),
     );
 
-    fireEvent(button, 'pressOut');
+    await fireEvent(button, 'pressOut');
     expect(timing).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ toValue: 0, duration: 100, useNativeDriver: true }),
