@@ -5,7 +5,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AlertBanner } from '@/components/alert/alert-banner';
 import type { AlertContent } from '@/components/alert/alert-card';
 import { AlertDialog } from '@/components/alert/alert-dialog';
-import { DemoNotice, ErrorState, LoadingState } from '@/components/economy/load-states';
+import { DemoNotice } from '@/components/demo-notice';
+import { ErrorState, LoadingState } from '@/components/economy/load-states';
 import { PrimaryButton } from '@/components/primary-button';
 import { LifePackageCard } from '@/components/shop/life-package-card';
 import { ShopHeader } from '@/components/shop/shop-header';
@@ -254,9 +255,10 @@ function DemoShop() {
     <ScrollView contentContainerStyle={[styles.root, { backgroundColor: colors.background }]}>
       <View style={styles.content}>
         <ShopHeader nextLifeSeconds={null} />
-        <DemoNotice
-          message={`Usa tus gemas de demostración para recuperar hasta ${demoMaxLives} vidas.`}
-        />
+        <DemoNotice message="Las compras y los saldos de esta tienda son de prueba." />
+        <Text style={[typography.body, { color: colors.textSecondary }]}>
+          Usa tus gemas de demostración para recuperar hasta {demoMaxLives} vidas.
+        </Text>
         <SectionHeading />
         {demoLifePackages.map((item) => {
           const id = item.lives === 1 ? 'VIDA_1' : item.lives === 3 ? 'VIDAS_3' : 'VIDAS_5';

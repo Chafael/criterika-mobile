@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
 import type { AlertContent } from '@/components/alert/alert-card';
@@ -9,7 +9,11 @@ import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { TextField } from '@/components/auth/text-field';
 import { isValidEmail } from '@/data/access-rules';
-import { registrationEnabled } from '@/data/registration-api';
+import {
+  createRegistrationKey,
+  registrationEnabled,
+  retainRegistrationKey,
+} from '@/data/registration-api';
 import { requestPasswordReset } from '@/data/session';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
@@ -23,28 +27,42 @@ const invalidEmailAlert: AlertContent = {
 
 /**
  * "04. Recuperar contraseña" (Figma 1:178).
- * Without a backend there is no email: after sending, the app opens
- * "Nueva contraseña" as if the person had tapped the link.
+ * Real requests show the same acknowledgement for every account.
  */
 export default function RecuperarContrasena() {
   const [email, setEmail] = useState('');
   const [banner, setBanner] = useState<AlertContent | null>(null);
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const requestKey = useRef<string | undefined>(undefined);
 
   const send = async () => {
-    if (registrationEnabled) {
-      setBanner({
-        title: 'Recuperación de contraseña en preparación',
-        message: 'El envío de enlaces para restablecer contraseñas aún no está habilitado.',
-      });
-      return;
-    }
+    if (inFlight.current) return;
     if (!isValidEmail(email)) {
       setBanner(invalidEmailAlert);
       return;
     }
     setBanner(null);
-    await requestPasswordReset(email);
-    router.push('/nueva-contrasena');
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      if (registrationEnabled) requestKey.current ??= createRegistrationKey();
+      await requestPasswordReset(email, requestKey.current);
+      requestKey.current = undefined;
+      if (registrationEnabled) setSent(true);
+      else router.push('/nueva-contrasena');
+    } catch (error) {
+      if (!retainRegistrationKey(error)) requestKey.current = undefined;
+      setBanner({
+        tone: 'danger',
+        title: 'No se pudo enviar la solicitud',
+        message: 'Comprueba tu conexión e inténtalo de nuevo.',
+      });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
   };
 
   return (
@@ -110,7 +128,12 @@ export default function RecuperarContrasena() {
             elevated
             placeholder="tu.correo@ejemplo.com"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(value) => {
+              if (inFlight.current) return;
+              setEmail(value);
+              setSent(false);
+              requestKey.current = undefined;
+            }}
             keyboardType="email-address"
             autoCapitalize="none"
             autoComplete="email"
@@ -121,13 +144,31 @@ export default function RecuperarContrasena() {
             </Text>
           </TextField>
           <AuthButton
-            label="Enviar enlace"
+            label={busy ? 'Enviando…' : 'Enviar enlace'}
             size="large"
             height={48}
             icon={{ Icon: icons.send, width: 15.833, height: 13.333 }}
             onPress={send}
+            disabled={busy}
             style={styles.submit}
           />
+          {registrationEnabled && sent && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[typography.body, styles.helper, { color: authColors.textPrimary }]}>
+              Si corresponde, recibirás instrucciones en el correo indicado.
+            </Text>
+          )}
+          {registrationEnabled && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/nueva-contrasena')}
+              style={styles.enterCode}>
+              <Text style={[typography.textButton, { color: authColors.link }]}>
+                Ya tengo un código o enlace
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         <View style={styles.trust}>
@@ -184,6 +225,7 @@ const styles = StyleSheet.create({
   form: { paddingTop: 20 },
   helper: { marginTop: -8 },
   submit: { marginTop: 16 },
+  enterCode: { alignItems: 'center', padding: 16 },
   /** Trust note (1:229). */
   trust: {
     flexDirection: 'row',

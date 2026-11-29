@@ -1,6 +1,12 @@
 import { render, screen, userEvent } from '@testing-library/react-native';
 
-import { currentSession, resetSessionForTests, startSessionForTests } from '@/data/session';
+import {
+  currentSession,
+  resetSessionForTests,
+  signOut,
+  startSessionForTests,
+} from '@/data/session';
+import * as playerAuth from '@/data/player-auth';
 import { devTools } from '@/dev';
 import { devSessionFromAccessToken } from '@/dev/dev-session';
 import { liveSession } from '@/test-utils/economy';
@@ -88,8 +94,27 @@ describe('Sesión de desarrollo con access token', () => {
     expect(currentSession()).toBeNull();
   });
 
+  it('cierra una sesión temporal sin renovar ni revocar credenciales guardadas', async () => {
+    const refresh = jest.spyOn(playerAuth, 'refreshPlayerSession');
+    const logout = jest.spyOn(playerAuth, 'logoutPlayer');
+    try {
+      const { DevSessionOpener } = devTools!;
+      const user = userEvent.setup();
+      await render(<DevSessionOpener />);
+      await user.type(screen.getByLabelText('Access token de desarrollo'), TOKEN);
+      await user.press(screen.getByRole('button', { name: 'Abrir sesión de desarrollo' }));
+      await signOut();
+      expect(currentSession()).toBeNull();
+      expect(refresh).not.toHaveBeenCalled();
+      expect(logout).not.toHaveBeenCalled();
+    } finally {
+      refresh.mockRestore();
+      logout.mockRestore();
+    }
+  });
+
   it('cierra la sesión activa', async () => {
-    startSessionForTests(liveSession('ana'));
+    startSessionForTests({ ...liveSession('ana'), development: true });
     const { DevSessionCloser } = devTools!;
     const user = userEvent.setup();
     await render(<DevSessionCloser />);

@@ -8,6 +8,7 @@ import {
   useEconomy,
 } from '@/data/economy-store';
 import { resetSessionForTests, signOut, startSessionForTests } from '@/data/session';
+import * as playerAuth from '@/data/player-auth';
 
 jest.mock('@/data/economy-api', () => {
   const actual = jest.requireActual('@/data/economy-api');
@@ -152,12 +153,20 @@ describe('Origen compartido de economía', () => {
   });
 
   it('se limpia al cerrar sesión', async () => {
-    startSessionForTests(liveSession('ana'));
+    const session = liveSession('ana');
+    startSessionForTests(session);
     await refreshEconomy();
-
-    signOut();
-
-    expect(getEconomyState()).toEqual({ mode: 'demo' });
+    const refresh = jest
+      .spyOn(playerAuth, 'refreshPlayerSession')
+      .mockResolvedValue(session.backend);
+    const logout = jest.spyOn(playerAuth, 'logoutPlayer').mockResolvedValue();
+    try {
+      await signOut();
+      expect(getEconomyState()).toEqual({ mode: 'demo' });
+    } finally {
+      refresh.mockRestore();
+      logout.mockRestore();
+    }
   });
 
   it('al cambiar de cuenta descarta los datos y la respuesta en curso de la anterior', async () => {
