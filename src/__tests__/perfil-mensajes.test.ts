@@ -1,6 +1,7 @@
 import {
   accountStatusLabel,
   formatBirthDate,
+  initials,
   memberSince,
 } from '@/components/profile/profile-messages';
 import { sampleProfile } from '@/test-utils/profile';
@@ -33,5 +34,11 @@ describe('Textos del perfil', () => {
 
   it('la fecha de nacimiento es de calendario y no cambia con la zona', () => {
     expect(formatBirthDate('2000-04-15')).toBe('15 de abril de 2000');
+  });
+
+  it('las iniciales conservan el acento de un nombre en forma descompuesta', () => {
+    const profile = sampleProfile('ana', 3, { nombre: 'Émile', apellidos: 'Órtiz' });
+
+    expect(initials(profile)).toBe('ÉÓ');
   });
 });

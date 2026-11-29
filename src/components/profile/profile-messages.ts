@@ -49,7 +49,8 @@ export function memberSince(profile: UserProfile) {
 
 /** Neutral avatar: initials of the confirmed names (no image is loaded from `avatarMediaId`). */
 export function initials(profile: UserProfile) {
-  const first = (text: string) => [...text.trim()][0]?.toUpperCase() ?? '';
+  // NFC first, so a letter and its combining accent count as one character.
+  const first = (text: string) => [...text.normalize('NFC').trim()][0]?.toUpperCase() ?? '';
   return `${first(profile.nombre)}${first(profile.apellidos)}`;
 }
 
