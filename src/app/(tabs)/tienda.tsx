@@ -40,6 +40,7 @@ import {
   useLifeShop,
 } from '@/data/life-shop-store';
 import { useNextLifeCountdown, useRefreshEconomyOnFocus } from '@/hooks/use-economy';
+import { useRetryCountdown } from '@/hooks/use-retry-countdown';
 import { images } from '@/media';
 import { radii, spacing, typography, useColors } from '@/theme';
 
@@ -83,7 +84,8 @@ function LiveShop({ live }: { live: Live }) {
     live.receivedAt,
   );
 
-  // Coming back to the shop reloads the packages and resumes an interrupted purchase.
+  // Coming back to the shop reloads the packages and resumes an interrupted
+  // purchase; the store holds it back until Retry-After has passed.
   useFocusEffect(
     useCallback(() => {
       void loadLifePackages();
@@ -92,6 +94,18 @@ function LiveShop({ live }: { live: Live }) {
   );
 
   const intent = openIntent(purchase);
+  const waitSeconds = useRetryCountdown(
+    intent,
+    purchase.status === 'waiting' || purchase.status === 'uncertain'
+      ? purchase.error.retryAfterSeconds
+      : undefined,
+  );
+  const retryLabel = (busy: boolean) =>
+    waitSeconds > 0
+      ? `Espera ${waitSeconds} s para reintentar`
+      : busy
+        ? 'Consultando…'
+        : 'Consultar de nuevo';
   const resolving = purchase.status === 'submitting' && purchase.error !== null;
   const uncertainVisible = !uncertainHidden && (purchase.status === 'uncertain' || resolving);
   const banner: AlertContent | null =
@@ -137,8 +151,13 @@ function LiveShop({ live }: { live: Live }) {
           <SectionHeading />
           {intent && !uncertainVisible ? (
             <PendingNotice
-              content={purchase.status === 'waiting' ? waitingCopy(purchase.error) : uncertainCopy}
-              busy={purchase.status === 'submitting'}
+              content={
+                purchase.status === 'waiting'
+                  ? waitingCopy(purchase.error, waitSeconds)
+                  : uncertainCopy
+              }
+              label={retryLabel(purchase.status === 'submitting')}
+              disabled={purchase.status === 'submitting' || waitSeconds > 0}
               onRetry={retry}
             />
           ) : null}
@@ -189,7 +208,8 @@ function LiveShop({ live }: { live: Live }) {
       <AlertDialog
         visible={uncertainVisible}
         {...uncertainCopy}
-        primaryLabel={resolving ? 'Consultando…' : 'Consultar de nuevo'}
+        primaryLabel={retryLabel(resolving)}
+        primaryDisabled={resolving || waitSeconds > 0}
         onPrimary={retry}
         secondaryLabel="Cerrar"
         onSecondary={() => setUncertainHidden(true)}
@@ -219,11 +239,13 @@ function hasOpenIntent() {
 /** An unresolved purchase, shown in place while its dialog is closed. */
 function PendingNotice({
   content,
-  busy,
+  label,
+  disabled,
   onRetry,
 }: {
   content: AlertContent;
-  busy: boolean;
+  label: string;
+  disabled: boolean;
   onRetry: () => void;
 }) {
   const colors = useColors();
@@ -234,10 +256,10 @@ function PendingNotice({
       <Text style={[typography.title, { color: colors.textPrimary }]}>{content.title}</Text>
       <Text style={[typography.body, { color: colors.textSecondary }]}>{content.message}</Text>
       <PrimaryButton
-        label={busy ? 'Consultando…' : 'Consultar de nuevo'}
+        label={label}
         accessibilityHint="Reintenta la misma compra sin cobrarla dos veces"
         height={48}
-        disabled={busy}
+        disabled={disabled}
         onPress={onRetry}
       />
     </View>

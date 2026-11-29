@@ -121,16 +121,29 @@ describe('Intención de compra de vidas', () => {
     expect(sentKeys()).toEqual(['key-1', 'key-1']);
   });
 
-  it('429 deja la intención en espera y el reintento usa la misma clave', async () => {
-    buy
-      .mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 30))
-      .mockResolvedValueOnce(confirmed());
+  it('429 deja la intención en espera y el reintento, al vencer Retry-After, usa la misma clave', async () => {
+    jest.useFakeTimers({ now: 10_000 });
+    try {
+      buy
+        .mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 30))
+        .mockResolvedValueOnce(confirmed());
 
-    await buyLives('VIDA_1');
-    expect(purchase()).toMatchObject({ status: 'waiting', intent: { key: 'key-1' } });
-    await resumePurchase();
+      await buyLives('VIDA_1');
+      expect(purchase()).toMatchObject({
+        status: 'waiting',
+        intent: { key: 'key-1', retryAt: 40_000 },
+      });
+      await resumePurchase();
+      expect(buy).toHaveBeenCalledTimes(1);
 
-    expect(sentKeys()).toEqual(['key-1', 'key-1']);
+      jest.setSystemTime(40_000);
+      await resumePurchase();
+
+      expect(sentKeys()).toEqual(['key-1', 'key-1']);
+      expect(purchase().status).toBe('confirmed');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('un rechazo definitivo cierra la intención: la siguiente compra lleva otra clave', async () => {
@@ -265,6 +278,86 @@ describe('Intención de compra de vidas', () => {
     const state = getEconomyState();
     expect(state.mode === 'live' && state.economy?.gemas).toBe(999);
     expect(getLifeShopState().packages.packages).toEqual(samplePackages.paquetes);
+  });
+});
+
+describe('Espera de Retry-After antes de reintentar la compra', () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    buy.mockReset();
+    mockKeys = 0;
+    resetSessionForTests();
+    resetEconomyForTests();
+    resetLifeShopForTests({ retryDelaysMs: [] });
+    jest.mocked(getEconomy).mockResolvedValue(shopEconomy);
+    jest.mocked(getProgress).mockResolvedValue(sampleProgress);
+    jest.mocked(getLifePackages).mockResolvedValue(samplePackages);
+    startSessionForTests(liveSession('ana'));
+    await refreshEconomy({ force: true });
+    jest.useFakeTimers({ now: 100_000 });
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['RATE_LIMITED', 429, 'waiting'],
+    ['REQUEST_IN_PROGRESS', 409, 'uncertain'],
+    ['SERVER_UNAVAILABLE', 503, 'uncertain'],
+  ])(
+    '%s: ningún POST antes del plazo y exactamente uno al vencer, con la misma clave',
+    async (code, status, expected) => {
+      buy.mockRejectedValueOnce(new EconomyError(code, status, 30)).mockResolvedValue(confirmed());
+
+      await buyLives('VIDA_1');
+      expect(purchase()).toMatchObject({
+        status: expected,
+        intent: { key: 'key-1', packageId: 'VIDA_1', retryAt: 130_000 },
+      });
+
+      // Every entry point: retry button, coming back to the shop, a tap on another package.
+      await jest.advanceTimersByTimeAsync(29_999);
+      await Promise.all([resumePurchase(), resumePurchase(), buyLives('VIDAS_3')]);
+      expect(buy).toHaveBeenCalledTimes(1);
+      expect(purchase()).toMatchObject({ status: expected, intent: { key: 'key-1' } });
+
+      await jest.advanceTimersByTimeAsync(1);
+      await Promise.all([resumePurchase(), buyLives('VIDA_1'), resumePurchase()]);
+
+      expect(buy.mock.calls.map(([, pack, key]) => [pack, key])).toEqual([
+        ['VIDA_1', 'key-1'],
+        ['VIDA_1', 'key-1'],
+      ]);
+      expect(purchase().status).toBe('confirmed');
+    },
+  );
+
+  it('una nueva negativa con Retry-After vuelve a fijar el plazo sin cambiar la clave', async () => {
+    buy
+      .mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 10))
+      .mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 20))
+      .mockResolvedValueOnce(confirmed());
+
+    await buyLives('VIDA_1');
+    await jest.advanceTimersByTimeAsync(10_000);
+    await resumePurchase();
+    expect(purchase()).toMatchObject({ intent: { key: 'key-1', retryAt: 130_000 } });
+
+    await jest.advanceTimersByTimeAsync(19_999);
+    await resumePurchase();
+    expect(buy).toHaveBeenCalledTimes(2);
+
+    await jest.advanceTimersByTimeAsync(1);
+    await resumePurchase();
+    expect(sentKeys()).toEqual(['key-1', 'key-1', 'key-1']);
+  });
+
+  it('sin Retry-After el reintento manual no espera', async () => {
+    buy.mockRejectedValueOnce(network()).mockResolvedValueOnce(confirmed(true));
+
+    await buyLives('VIDA_1');
+    await resumePurchase();
+
+    expect(sentKeys()).toEqual(['key-1', 'key-1']);
   });
 });
 

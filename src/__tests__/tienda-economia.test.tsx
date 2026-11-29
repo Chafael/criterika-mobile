@@ -1,4 +1,4 @@
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import Tienda from '@/app/(tabs)/tienda';
@@ -190,19 +190,81 @@ describe('Tienda de vidas', () => {
     expect(screen.getAllByText('Superarías el máximo de 5 vidas')).toHaveLength(2);
   });
 
-  it.each([
-    [new EconomyError('AUTHENTICATION_REQUIRED', 401), 'Tu sesión ya no es válida'],
-    [new EconomyError('RATE_LIMITED', 429, 30), 'Demasiados intentos seguidos'],
-  ])('%s deja la compra en espera con reintento', async (error, title) => {
-    buy.mockRejectedValueOnce(error).mockResolvedValueOnce(confirmed());
+  it('AUTHENTICATION_REQUIRED deja la compra en espera con reintento', async () => {
+    buy
+      .mockRejectedValueOnce(new EconomyError('AUTHENTICATION_REQUIRED', 401))
+      .mockResolvedValueOnce(confirmed());
     await openShop();
     const user = await confirmPurchase();
 
-    expect(await screen.findByText(title)).toBeOnTheScreen();
+    expect(await screen.findByText('Tu sesión ya no es válida')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Consultar de nuevo' }));
 
     expect(await screen.findByText('Compra confirmada')).toBeOnTheScreen();
     expect(buy.mock.calls.map(([, , key]) => key)).toEqual(['key-1', 'key-1']);
+  });
+
+  describe('con Retry-After', () => {
+    beforeEach(() => jest.useFakeTimers({ now: 100_000 }));
+    afterEach(() => jest.useRealTimers());
+
+    const keys = () => buy.mock.calls.map(([, , key]) => key);
+    // Presses inside an async act and lets the answer arrive on the fake clock.
+    // A bare fireEvent here leaves React waiting and breaks the tests after it.
+    const press = async (button: ReturnType<typeof screen.getByRole>, times = 1) => {
+      await act(async () => {
+        for (let i = 0; i < times; i++) fireEvent.press(button);
+      });
+      await act(() => jest.advanceTimersByTimeAsync(0));
+    };
+
+    it('429 deshabilita el reintento, anuncia la espera y volver a la tienda no lo adelanta', async () => {
+      buy
+        .mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 30))
+        .mockResolvedValueOnce(confirmed());
+      await openShop();
+      await confirmPurchase();
+
+      expect(await screen.findByText('Demasiados intentos seguidos')).toBeOnTheScreen();
+      expect(screen.getByText(/Intenta de nuevo en 30 s\./)).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Espera 30 s para reintentar' })).toBeDisabled();
+
+      await act(() => jest.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByRole('button', { name: 'Espera 20 s para reintentar' })).toBeDisabled();
+
+      await screen.unmount();
+      await render(<Tienda />);
+      await screen.findByText('Demasiados intentos seguidos');
+      expect(keys()).toEqual(['key-1']);
+
+      await act(() => jest.advanceTimersByTimeAsync(20_000));
+      const retry = screen.getByRole('button', { name: 'Consultar de nuevo' });
+      expect(retry).toBeEnabled();
+      await press(retry, 2);
+
+      expect(screen.getByText('Compra confirmada')).toBeOnTheScreen();
+      expect(keys()).toEqual(['key-1', 'key-1']);
+    });
+
+    it('REQUEST_IN_PROGRESS sin más reintentos automáticos espera su plazo en el aviso', async () => {
+      buy
+        .mockRejectedValueOnce(new EconomyError('REQUEST_IN_PROGRESS', 409, 5))
+        .mockResolvedValueOnce(confirmed(true));
+      await openShop();
+      await confirmPurchase();
+
+      expect(await screen.findByText('Confirmando tu compra')).toBeOnTheScreen();
+      const waiting = screen.getByRole('button', { name: 'Espera 5 s para reintentar' });
+      expect(waiting).toBeDisabled();
+      await press(waiting);
+      expect(keys()).toEqual(['key-1']);
+
+      await act(() => jest.advanceTimersByTimeAsync(5_000));
+      await press(screen.getByRole('button', { name: 'Consultar de nuevo' }));
+
+      expect(screen.getByText('Compra confirmada')).toBeOnTheScreen();
+      expect(keys()).toEqual(['key-1', 'key-1']);
+    });
   });
 
   it('si los paquetes fallan, muestra el error con reintento y no datos demo', async () => {

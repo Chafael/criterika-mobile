@@ -15,11 +15,18 @@ import { currentSession, subscribeSession } from '@/data/session';
 
 /**
  * One purchase the player asked for. The key is created once and sent on
- * every retry, so the server charges at most once. Only these three values
- * are kept, in memory: no token. The project has no secure storage, so an
- * intent does not survive closing the app.
+ * every retry, so the server charges at most once. Only the key, package,
+ * account and next allowed attempt are kept: no token. The intent lives only
+ * in memory (the secure storage holds the session, not this), so it does not
+ * survive closing the app.
  */
-export type PurchaseIntent = { key: string; packageId: LifePackageId; accountId: string };
+export type PurchaseIntent = {
+  key: string;
+  packageId: LifePackageId;
+  accountId: string;
+  /** Local time before which no POST is sent, from the server's Retry-After. */
+  retryAt?: number;
+};
 
 export type PurchaseState =
   | { status: 'idle' }
@@ -184,7 +191,7 @@ async function attempt(intent: PurchaseIntent, started: number): Promise<void> {
         return;
       }
       if (failure === 'waiting' || retry >= retryDelaysMs.length) {
-        setPurchase({ status: failure, intent, error });
+        setPurchase({ status: failure, intent: withRetryAt(intent, error), error });
         return;
       }
       setPurchase({ status: 'submitting', intent, error });
@@ -197,8 +204,23 @@ async function attempt(intent: PurchaseIntent, started: number): Promise<void> {
   }
 }
 
+/** Same key and package; the next attempt waits for the server's Retry-After, if any. */
+function withRetryAt(intent: PurchaseIntent, error: EconomyError): PurchaseIntent {
+  const kept = { key: intent.key, packageId: intent.packageId, accountId: intent.accountId };
+  return error.retryAfterSeconds === undefined
+    ? kept
+    : { ...kept, retryAt: Date.now() + error.retryAfterSeconds * 1000 };
+}
+
+/** Milliseconds left before the open intent may be sent again (0 when it may). */
+export function retryWaitMs(intent: PurchaseIntent | null, now = Date.now()): number {
+  return intent?.retryAt === undefined ? 0 : Math.max(0, intent.retryAt - now);
+}
+
+/** Every entry point goes through here, so none can send before Retry-After. */
 function submit(intent: PurchaseIntent): Promise<void> {
   if (purchaseInFlight) return purchaseInFlight;
+  if (retryWaitMs(intent) > 0) return Promise.resolve();
   const started = generation;
   const request = attempt(intent, started).finally(() => {
     if (started === generation) purchaseInFlight = null;
@@ -210,7 +232,7 @@ function submit(intent: PurchaseIntent): Promise<void> {
 /**
  * Buys a package. A double tap joins the request in flight. While an earlier
  * intent is unresolved, it is resumed with its own key and package instead of
- * starting another purchase.
+ * starting another purchase, and not before its Retry-After.
  */
 export function buyLives(packageId: LifePackageId): Promise<void> {
   syncWithSession();
@@ -221,7 +243,10 @@ export function buyLives(packageId: LifePackageId): Promise<void> {
   return submit(intent);
 }
 
-/** Retries the open intent with its key (button, reconnection, coming back to the shop). */
+/**
+ * Retries the open intent with its key (button, reconnection, coming back to
+ * the shop). Does nothing until its Retry-After has passed.
+ */
 export function resumePurchase(): Promise<void> {
   syncWithSession();
   const open = openIntent();

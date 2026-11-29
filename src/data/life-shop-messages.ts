@@ -81,8 +81,11 @@ export const uncertainCopy: AlertContent = {
   mascot: images.mascotaConsultando,
 };
 
-/** Kept intent that the server refused before running it (rate limit, session). */
-export function waitingCopy(error: EconomyError): AlertContent {
+/**
+ * Kept intent that the server refused before running it (rate limit, session).
+ * `waitSeconds` is what is left of Retry-After; it defaults to the full wait.
+ */
+export function waitingCopy(error: EconomyError, waitSeconds?: number): AlertContent {
   switch (error.code) {
     case 'AUTHENTICATION_REQUIRED':
       return {
@@ -90,13 +93,18 @@ export function waitingCopy(error: EconomyError): AlertContent {
         title: 'Tu sesión ya no es válida',
         message: 'Vuelve a entrar para terminar la compra.',
       };
-    case 'RATE_LIMITED':
+    case 'RATE_LIMITED': {
+      const seconds = waitSeconds ?? error.retryAfterSeconds;
+      const when = seconds
+        ? `Intenta de nuevo en ${seconds} s.`
+        : error.retryAfterSeconds
+          ? 'Ya puedes intentar de nuevo.'
+          : 'Intenta de nuevo en un momento.';
       return {
         title: 'Demasiados intentos seguidos',
-        message: `Intenta de nuevo en ${
-          error.retryAfterSeconds ? `${error.retryAfterSeconds} s` : 'un momento'
-        }. Usaremos la misma solicitud, así que no se te cobrará dos veces.`,
+        message: `${when} Usaremos la misma solicitud, así que no se te cobrará dos veces.`,
       };
+    }
     default:
       return {
         tone: 'danger',

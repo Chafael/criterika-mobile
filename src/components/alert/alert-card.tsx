@@ -20,6 +20,8 @@ export type AlertCardProps = AlertContent & {
   /** Dialog only. */
   primaryLabel?: string;
   onPrimary?: () => void;
+  /** Dialog only: the primary action is not available yet (its label says why). */
+  primaryDisabled?: boolean;
   /** Dialog only. Hidden when omitted (36:722 "mostrarSecundario"). */
   secondaryLabel?: string;
   onSecondary?: () => void;
@@ -61,6 +63,7 @@ export function AlertCard({
   mascot,
   primaryLabel = 'Aceptar',
   onPrimary,
+  primaryDisabled = false,
   secondaryLabel,
   onSecondary,
   onPress,
@@ -132,6 +135,7 @@ export function AlertCard({
         palette={buttonPalettes[tone]}
         height={DIALOG_BUTTON_HEIGHT}
         labelStyle={authTypography.alertButton}
+        disabled={primaryDisabled}
       />
       {secondaryLabel ? (
         <Pressable accessibilityRole="button" onPress={onSecondary} style={styles.secondary}>

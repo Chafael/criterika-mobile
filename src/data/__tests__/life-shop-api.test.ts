@@ -147,6 +147,8 @@ describe('Cliente de la tienda de vidas', () => {
     expect(error).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 30 });
     expect(classifyPurchaseFailure(error)).toBe('waiting');
     expect(waitingCopy(error).message).toMatch(/30 s/);
+    expect(waitingCopy(error, 12).message).toMatch(/^Intenta de nuevo en 12 s\./);
+    expect(waitingCopy(error, 0).message).toMatch(/^Ya puedes intentar de nuevo\./);
   });
 
   it('un timeout es NETWORK_ERROR y el resultado queda incierto', async () => {
