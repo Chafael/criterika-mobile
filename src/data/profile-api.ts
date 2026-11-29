@@ -220,7 +220,8 @@ export async function updateProfile(token: string, update: ProfileUpdate): Promi
     },
   });
   const read = parseRead(value, headers);
-  const replayed = headers.get('Idempotency-Replayed');
+  // The contract does not require the header: when absent, it is a new edit.
+  const replayed = headers.get('Idempotency-Replayed') ?? 'false';
   if (replayed !== 'true' && replayed !== 'false') throw unexpected();
   return { ...read, replayed: replayed === 'true' };
 }

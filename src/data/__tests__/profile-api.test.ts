@@ -251,8 +251,19 @@ describe('Cliente del perfil', () => {
       expect(result.replayed).toBe(true);
     });
 
+    it('sin Idempotency-Replayed (el contrato no lo exige) es un guardado nuevo', async () => {
+      fetcher.mockResolvedValue(response(200, sampleProfile(accountId, 4), { ETag: '"v4"' }));
+
+      const result = await updateProfile(token, { key, ifMatch: '"v3"', changes: { nombre: 'A' } });
+
+      expect(result).toMatchObject({ etag: '"v4"', replayed: false });
+    });
+
     it.each([
-      ['sin Idempotency-Replayed', response(200, sampleProfile(accountId, 4), { ETag: '"v4"' })],
+      [
+        'Idempotency-Replayed fuera del contrato',
+        response(200, sampleProfile(accountId, 4), { ETag: '"v4"', 'Idempotency-Replayed': 'yes' }),
+      ],
       [
         '201 en lugar de 200',
         response(201, sampleProfile(accountId, 4), {
