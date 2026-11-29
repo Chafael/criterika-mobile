@@ -61,9 +61,9 @@ Sin `EXPO_PUBLIC_API_URL` la app sigue en modo demostración. El encabezado mues
 
 ## Probar la tienda de vidas con el backend local
 
-La tienda usa `GET /api/v1/shop/life-packages`, `POST /api/v1/me/life-purchases` y `GET /api/v1/me/life-purchases/{purchaseId}`. Mientras no se haga merge del PR #81 del backend, esas rutas solo existen en su rama `feat/rafael-tienda-vidas`.
+La tienda usa `GET /api/v1/shop/life-packages`, `POST /api/v1/me/life-purchases` y `GET /api/v1/me/life-purchases/{purchaseId}`. Esas rutas ya están en `develop` del backend (PR #81).
 
-1. En el backend, cambia a `feat/rafael-tienda-vidas`. Prepara una base PostgreSQL local y desechable y su `.env.test.local`, como explica `docs/development/economia-jugador.md` en la sección **Tienda de vidas**. La cuenta de prueba necesita correo confirmado, documentos legales aceptados y gemas suficientes. Arranca con `npm run start:dev` cargando ese entorno.
+1. En el backend, usa `develop` actualizado. Prepara una base PostgreSQL local y desechable y su `.env.test.local`, como explica `docs/development/economia-jugador.md` en la sección **Tienda de vidas**. La cuenta de prueba necesita correo confirmado, documentos legales aceptados y gemas suficientes. Arranca con `npm run start:dev` cargando ese entorno.
 2. En la app, usa `.env.local` con `EXPO_PUBLIC_API_URL=http://localhost:3000`. Con un celular Android por USB, ejecuta `adb reverse tcp:3000 tcp:3000` y luego `npx expo start --android`.
 3. Abre una sesión real:
    - con el registro (sección anterior);
@@ -77,7 +77,9 @@ La tienda usa `GET /api/v1/shop/life-packages`, `POST /api/v1/me/life-purchases`
 
 5. Para el resultado incierto, detén el backend justo después de confirmar y vuelve a levantarlo. La tienda muestra **Confirmando tu compra** y reintenta con la misma `Idempotency-Key`. El servidor responde el recibo original (`Idempotency-Replayed: true`) sin cobrar otra vez.
 
-La intención de compra (clave, paquete y cuenta, sin tokens) vive solo en memoria: el proyecto no tiene almacenamiento seguro. Si cierras la app antes de resolver una compra incierta, la clave se pierde. Al volver a entrar, el saldo y los movimientos de gemas muestran si la compra se registró.
+Si el servidor responde con `Retry-After` (429, o `REQUEST_IN_PROGRESS` y 503 cuando se acaban los reintentos automáticos), la tienda no reenvía la compra antes de ese plazo. El botón queda deshabilitado y muestra los segundos que faltan.
+
+La intención de compra (clave, paquete, cuenta y hora del próximo intento, sin tokens) vive solo en memoria. `expo-secure-store` guarda únicamente el token de renovación de la sesión en iOS y Android; la intención no se escribe ahí ni en ningún otro almacenamiento. Si cierras la app antes de resolver una compra incierta, la clave se pierde. Al volver a entrar, el saldo y los movimientos de gemas muestran si la compra se registró. Al cerrar sesión o cambiar de cuenta, la intención también se descarta.
 
 ## Get a fresh project
 

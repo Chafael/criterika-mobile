@@ -17,8 +17,8 @@ import { currentSession, subscribeSession } from '@/data/session';
  * One purchase the player asked for. The key is created once and sent on
  * every retry, so the server charges at most once. Only the key, package,
  * account and next allowed attempt are kept: no token. The intent lives only
- * in memory (the secure storage holds the session, not this), so it does not
- * survive closing the app.
+ * in memory: expo-secure-store keeps just the session refresh token (iOS and
+ * Android), not this. It does not survive closing the app or a sign-out.
  */
 export type PurchaseIntent = {
   key: string;
