@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { LevelPathView } from '@/components/level-path/level-path-view';
+import { DemoNotice } from '@/components/demo-notice';
 import { LevelPreviewSheet } from '@/components/level-path/level-preview-sheet';
 import { NextUnitCard } from '@/components/level-path/next-unit-card';
 import { UnitCard } from '@/components/level-path/unit-card';
@@ -26,6 +27,7 @@ export default function Niveles() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.unitMargin}>
+          <DemoNotice message="Este camino usa contenido y progreso de prueba. No modifica el avance de tu cuenta." />
           <UnitCard
             unitNumber={path.unit.number}
             title={path.unit.title}
@@ -73,6 +75,7 @@ const styles = StyleSheet.create({
   },
   unitMargin: {
     paddingTop: spacing.md,
+    gap: spacing.screen,
     // 16 px card margin + 20 px gap before the path (1:422 ends at 210, path starts at 230).
     paddingBottom: spacing.screen + spacing.section,
     paddingHorizontal: spacing.screen,

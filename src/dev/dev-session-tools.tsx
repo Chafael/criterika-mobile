@@ -63,6 +63,8 @@ export function DevSessionOpener() {
 export function DevSessionCloser() {
   const colors = useColors();
   const session = useSession();
+  const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (!session) return null;
   return (
     <View style={[styles.box, { borderColor: colors.textSecondary }]}>
@@ -71,12 +73,29 @@ export function DevSessionCloser() {
       </Text>
       <Pressable
         accessibilityRole="button"
-        onPress={signOut}
+        disabled={working}
+        onPress={async () => {
+          if (working) return;
+          setWorking(true);
+          setFailed(false);
+          try {
+            await signOut();
+          } catch {
+            setFailed(true);
+          } finally {
+            setWorking(false);
+          }
+        }}
         style={[styles.button, { borderColor: colors.textPrimary }]}>
         <Text style={[typography.body, { color: colors.textPrimary }]}>
           Cerrar sesión de desarrollo
         </Text>
       </Pressable>
+      {failed && (
+        <Text accessibilityRole="alert" style={[typography.caption, { color: colors.textPrimary }]}>
+          No se pudo cerrar la sesión. Inténtalo de nuevo.
+        </Text>
+      )}
     </View>
   );
 }

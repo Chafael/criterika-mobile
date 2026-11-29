@@ -71,6 +71,7 @@ function syncWithSession() {
 }
 
 subscribeSession(syncWithSession);
+syncWithSession();
 
 export function getEconomyState(): EconomyState {
   return state;

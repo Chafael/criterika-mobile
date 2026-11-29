@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
@@ -9,7 +9,17 @@ import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { PasswordRequirements } from '@/components/auth/password-requirements';
 import { TextField, type TextFieldProps } from '@/components/auth/text-field';
-import { isStrongPassword } from '@/data/access-rules';
+import {
+  isStrongPassword,
+  passwordRequirements,
+  registrationPasswordRequirement,
+} from '@/data/access-rules';
+import {
+  createRegistrationKey,
+  registrationEnabled,
+  RegistrationError,
+  retainRegistrationKey,
+} from '@/data/registration-api';
 import { resetPassword } from '@/data/session';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
@@ -41,16 +51,27 @@ const fieldBase = {
  * Saving returns to "Inicio de sesión", as the note on the screen says.
  */
 export default function NuevaContrasena() {
+  const [token, setToken] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmationVisible, setConfirmationVisible] = useState(false);
   const [banner, setBanner] = useState<AlertContent | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const resetKey = useRef<string | undefined>(undefined);
+  const requirements = registrationEnabled
+    ? [registrationPasswordRequirement, ...passwordRequirements.slice(1)]
+    : passwordRequirements;
 
   const goToSignIn = () => router.dismissTo('/inicio-sesion');
 
   const save = async () => {
-    if (!isStrongPassword(password)) {
+    if (inFlight.current) return;
+    if (
+      !isStrongPassword(password) ||
+      (registrationEnabled && !registrationPasswordRequirement.isMet(password))
+    ) {
       setBanner(weakPasswordAlert);
       return;
     }
@@ -58,9 +79,51 @@ export default function NuevaContrasena() {
       setBanner(mismatchAlert);
       return;
     }
+    let recoveryToken = token.trim();
+    if (registrationEnabled) {
+      const fragment = /[#&]token=([^&]+)/.exec(recoveryToken);
+      if (fragment) {
+        try {
+          recoveryToken = decodeURIComponent(fragment[1]);
+        } catch {
+          recoveryToken = '';
+        }
+      }
+      if (
+        recoveryToken.length < 32 ||
+        recoveryToken.length > 4096 ||
+        !/^[A-Za-z0-9_-]+$/.test(recoveryToken)
+      ) {
+        setBanner({
+          tone: 'danger',
+          title: 'Revisa el código de recuperación',
+          message: 'Copia el código o enlace completo recibido por correo.',
+        });
+        return;
+      }
+    }
     setBanner(null);
-    await resetPassword(password);
-    goToSignIn();
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      if (registrationEnabled) resetKey.current ??= createRegistrationKey();
+      await resetPassword(password, recoveryToken, resetKey.current);
+      resetKey.current = undefined;
+      goToSignIn();
+    } catch (error) {
+      if (!retainRegistrationKey(error)) resetKey.current = undefined;
+      const invalid = error instanceof RegistrationError && error.code === 'CODE_INVALID';
+      setBanner({
+        tone: 'danger',
+        title: invalid ? 'El código no es válido o venció' : 'No se pudo guardar la contraseña',
+        message: invalid
+          ? 'Solicita un nuevo código de recuperación.'
+          : 'Comprueba tu conexión e inténtalo de nuevo.',
+      });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
   };
 
   return (
@@ -111,6 +174,21 @@ export default function NuevaContrasena() {
       </View>
 
       <View style={styles.card}>
+        {registrationEnabled && (
+          <TextField
+            label="Código o enlace de recuperación"
+            gap={6}
+            placeholder="Pega el código o enlace del correo"
+            value={token}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={(value) => {
+              if (inFlight.current) return;
+              setToken(value);
+              resetKey.current = undefined;
+            }}
+          />
+        )}
         <TextField
           {...fieldBase}
           label="Nueva contraseña"
@@ -125,9 +203,13 @@ export default function NuevaContrasena() {
           }}
           placeholder="Crea una clave segura"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => {
+            if (inFlight.current) return;
+            setPassword(value);
+            resetKey.current = undefined;
+          }}
           secureTextEntry={!passwordVisible}>
-          <PasswordRequirements password={password} />
+          <PasswordRequirements password={password} requirements={requirements} />
         </TextField>
         <TextField
           {...fieldBase}
@@ -164,12 +246,13 @@ export default function NuevaContrasena() {
         </View>
 
         <AuthButton
-          label="Guardar contraseña"
+          label={busy ? 'Guardando…' : 'Guardar contraseña'}
           size="medium"
           height={52}
           icon={{ Icon: icons.shieldCheck, width: 13.333, height: 16.667 }}
           iconPosition="leading"
           onPress={save}
+          disabled={busy}
           style={styles.submit}
         />
       </View>
