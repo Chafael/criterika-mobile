@@ -137,6 +137,15 @@ function getSession() {
   return session;
 }
 
+/** Allows shared stores to observe sign-in, token renewal, and sign-out. */
+export function subscribeSession(listener: () => void) {
+  return subscribe(listener);
+}
+
+export function currentSession(): Session | null {
+  return getSession();
+}
+
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
@@ -148,7 +157,7 @@ function findAccount(email: string) {
 
 /** Current session, or null while signed out. Re-renders on sign in and sign out. */
 export function useSession(): Session | null {
-  return useSyncExternalStore(subscribe, getSession, getSession);
+  return useSyncExternalStore(subscribeSession, currentSession, currentSession);
 }
 
 /** Checks the credentials and, when valid, sends an access code to the email. */
@@ -323,4 +332,10 @@ export function resetSessionForTests() {
   pending = null;
   resetEmail = null;
   setSession(null);
+}
+
+/** Starts a session directly for tests of stores shared across screens. */
+export function startSessionForTests(next: Session) {
+  pending = null;
+  setSession(next);
 }

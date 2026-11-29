@@ -2,11 +2,14 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import {
   register,
+  currentSession,
   requestPasswordReset,
   resetPassword,
   resetSessionForTests,
   signIn,
   signOut,
+  startSessionForTests,
+  subscribeSession,
   useSession,
   verifyAccessCode,
 } from '@/data/session';
@@ -15,6 +18,19 @@ import { mockExpiredCode, mockPassword, mockTestEmails } from '@/mocks/session';
 describe('Sesión de prueba', () => {
   beforeEach(() => {
     resetSessionForTests();
+  });
+
+  it('notifica a los almacenes compartidos cuando cambia la sesión', async () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeSession(listener);
+    const player = { email: 'ada@example.test', firstName: 'Ada' };
+    startSessionForTests(player);
+    expect(currentSession()).toEqual(player);
+    expect(listener).toHaveBeenCalledTimes(1);
+    await signOut();
+    expect(currentSession()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it('envía el código con credenciales válidas y entra al verificarlo', async () => {
