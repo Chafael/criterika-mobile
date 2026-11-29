@@ -43,6 +43,9 @@ import SendIcon from '@/assets/icons/send.svg';
 import ShieldIcon from '@/assets/icons/shield.svg';
 import ShieldCheckIcon from '@/assets/icons/shield-check.svg';
 import VerifiedIcon from '@/assets/icons/verified.svg';
+import ArrowBackLineIcon from '@/assets/icons/arrow-back-line.svg';
+import ChevronForwardIcon from '@/assets/icons/chevron-forward.svg';
+import LightbulbIcon from '@/assets/icons/lightbulb.svg';
 import LevelPathIllustration from '@/assets/illustrations/level-path.svg';
 import TabCartasIcon from '@/assets/icons/tab-cartas.svg';
 import TabDiccionarioIcon from '@/assets/icons/tab-diccionario.svg';
@@ -139,6 +142,14 @@ export const icons = {
   shieldCheck: ShieldCheckIcon,
   /** 1:13 — 14.67 × 14 */
   verified: VerifiedIcon,
+
+  // ── Dictionary (1:2193, 35:927) ─────────────────────────────────────
+  /** 35:925 — 7.4 × 12 */
+  chevronForward: ChevronForwardIcon,
+  /** 35:1078 — 16 × 16, stroked */
+  arrowBackLine: ArrowBackLineIcon,
+  /** 1:2271 — 16.25 × 21.67 */
+  lightbulb: LightbulbIcon,
 } as const;
 
 /** Multi-color illustrations: keep their original Figma colors. */
