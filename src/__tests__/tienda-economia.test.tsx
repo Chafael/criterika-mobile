@@ -11,7 +11,7 @@ import { liveSession, sampleProgress } from '@/test-utils/economy';
 import { samplePackages, sampleReceipt, shopEconomy } from '@/test-utils/life-shop';
 
 let mockKeys = 0;
-jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${++mockKeys}` }));
+jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => `key-${++mockKeys}` }));
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual<typeof import('react')>('react');
   return {
