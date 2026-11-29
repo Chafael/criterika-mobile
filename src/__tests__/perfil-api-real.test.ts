@@ -13,7 +13,13 @@
  * It edits the `nombre` of the signed-in fictitious account (toggles between
  * two values), so never point it at a shared or production API.
  */
+import { createIdempotencyKey } from '@/data/idempotency-key';
 import { getProfile, ProfileError, updateProfile } from '@/data/profile-api';
+
+// Same generator as the app; jest-expo has no native expo-crypto, so its source is node:crypto.
+jest.mock('expo-crypto', () => ({
+  randomUUID: jest.requireActual<{ randomUUID: () => string }>('node:crypto').randomUUID,
+}));
 
 /** The part of node:http used here (the project has no Node type definitions). */
 type Incoming = {
@@ -117,7 +123,7 @@ describeReal('Perfil contra el backend local real', () => {
     // PATCH: a real change (with Unicode) and the ETag read above.
     const nombre = first.profile.nombre === 'Ana Móvil' ? 'Ana Movil' : 'Ana Móvil';
     const intent = {
-      key: globalThis.crypto.randomUUID(),
+      key: createIdempotencyKey(),
       ifMatch: first.etag,
       changes: { nombre },
     };
@@ -138,7 +144,7 @@ describeReal('Perfil contra el backend local real', () => {
     // 412: a new intent with the old ETag is refused and changes nothing.
     const stale = await failure(
       updateProfile(access, {
-        key: globalThis.crypto.randomUUID(),
+        key: createIdempotencyKey(),
         ifMatch: first.etag,
         changes: { apellidos: 'Conflicto' },
       }),

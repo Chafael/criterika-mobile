@@ -1,6 +1,6 @@
-import { randomUUID } from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 
+import { createIdempotencyKey } from '@/data/idempotency-key';
 import {
   classifySaveFailure,
   getProfile,
@@ -451,7 +451,8 @@ export function saveProfile(): Promise<void> {
   }
   const changes = profileChanges(base.profile, draft);
   if (!changes) return Promise.resolve();
-  return submit({ key: randomUUID(), changes, ifMatch: base.etag });
+  // Only a new intention gets a key; open ones keep theirs (legacy ones included).
+  return submit({ key: createIdempotencyKey(), changes, ifMatch: base.etag });
 }
 
 /** Retries the open intent (button, coming back to the view). Waits for Retry-After. */

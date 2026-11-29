@@ -27,7 +27,7 @@ import {
 } from '@/test-utils/profile';
 
 let mockKeys = 0;
-jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${++mockKeys}` }));
+jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => `key-${++mockKeys}` }));
 jest.mock('@/data/profile-api', () => ({
   ...jest.requireActual('@/data/profile-api'),
   getProfile: jest.fn(),
