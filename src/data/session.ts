@@ -146,8 +146,7 @@ export async function verifyAccessCode(code: string, key?: string): Promise<Veri
       key ?? createRegistrationKey(),
     );
     if (pending !== current) return { status: 'no-pending' };
-    pending = null;
-    setSession({ email: backend.usuario.correo, firstName: backend.usuario.nombre, backend });
+    startBackendSession(backend);
     return { status: 'verified' };
   }
   if (code.trim().toUpperCase() === mockExpiredCode) {
@@ -186,6 +185,12 @@ export async function resetPassword(password: string): Promise<void> {
     );
   }
   resetEmail = null;
+}
+
+/** Starts a session issued by the backend. The tokens stay in memory only. */
+export function startBackendSession(backend: RegistrationSession) {
+  pending = null;
+  setSession({ email: backend.usuario.correo, firstName: backend.usuario.nombre, backend });
 }
 
 export function signOut() {

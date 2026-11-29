@@ -10,8 +10,11 @@ import { AuthScreen } from '@/components/auth/auth-screen';
 import { TextField } from '@/components/auth/text-field';
 import { registrationEnabled } from '@/data/registration-api';
 import { signIn } from '@/data/session';
+import { devTools } from '@/dev';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
+
+const DevSessionOpener = devTools?.DevSessionOpener;
 
 /** "19.15 Alerta: Credenciales incorrectas" (37:2981). */
 const invalidCredentialsAlert: AlertContent = {
@@ -171,6 +174,8 @@ export default function InicioSesion() {
           Tus datos de aprendizaje están protegidos bajo estándares éticos
         </Text>
       </View>
+
+      {DevSessionOpener ? <DevSessionOpener /> : null}
 
       <AlertDialog
         visible={blocked}

@@ -1,8 +1,11 @@
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { EconomyPanel } from '@/components/economy/economy-panel';
+import { devTools } from '@/dev';
 import { useRefreshEconomyOnFocus } from '@/hooks/use-economy';
 import { spacing, useColors } from '@/theme';
+
+const DevSessionCloser = devTools?.DevSessionCloser;
 
 /** "17. Perfil" (Figma 1:2328): for now only the economy and progress panel. */
 export default function Perfil() {
@@ -13,6 +16,7 @@ export default function Perfil() {
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={styles.content}>
       <EconomyPanel />
+      {DevSessionCloser ? <DevSessionCloser /> : null}
     </ScrollView>
   );
 }
