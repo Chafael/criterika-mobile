@@ -1,4 +1,4 @@
-import { randomUUID } from 'expo-crypto';
+import { createIdempotencyKey } from '@/data/idempotency-key';
 import { useSyncExternalStore } from 'react';
 
 import { EconomyError } from '@/data/economy-api';
@@ -239,7 +239,7 @@ export function buyLives(packageId: LifePackageId): Promise<void> {
   const owner = currentSession()?.backend?.usuario.id;
   if (!owner) return Promise.resolve();
   const open = openIntent();
-  const intent = open ?? { key: randomUUID(), packageId, accountId: owner };
+  const intent = open ?? { key: createIdempotencyKey(), packageId, accountId: owner };
   return submit(intent);
 }
 
