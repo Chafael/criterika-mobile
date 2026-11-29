@@ -22,8 +22,10 @@ export function formatBirthDate(value: string) {
   return `${day} de ${months[month - 1]} de ${year}`;
 }
 
+/** An instant as the calendar day where the player is, not the UTC day. */
 function formatInstant(value: string) {
-  return formatBirthDate(new Date(value).toISOString().slice(0, 10));
+  const date = new Date(value);
+  return `${date.getDate()} de ${months[date.getMonth()]} de ${date.getFullYear()}`;
 }
 
 const statusLabels: Record<AccountStatus, string> = {

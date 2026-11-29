@@ -98,7 +98,7 @@ describe('Perfil: datos del jugador', () => {
   it('muestra la suspensión vigente sin bloquear la vista', async () => {
     get.mockResolvedValueOnce(
       profileRead(
-        sampleProfile('ana', 3, { estado: 'SUSPENDIDA', suspensionHasta: '2026-12-10T00:00:00Z' }),
+        sampleProfile('ana', 3, { estado: 'SUSPENDIDA', suspensionHasta: '2026-12-10T12:00:00Z' }),
       ),
     );
     await render(<Perfil />);
