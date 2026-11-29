@@ -54,7 +54,8 @@ export function ProfileEditor({ state }: { state: LiveProfile }) {
     state.retryAt === null ? null : { retryAt: state.retryAt },
     state.error?.retryAfterSeconds,
   );
-  const hasChanges = profile !== null && profileChanges(profile, draft) !== null;
+  // Same comparison as the save: against the version the draft was written on.
+  const hasChanges = state.base !== null && profileChanges(state.base.profile, draft) !== null;
   const message = saveMessage(save, reconciling);
 
   // Android back closes the editor like "Cancelar", but never while a save is

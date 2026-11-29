@@ -60,6 +60,13 @@ export type LiveProfile = {
   /** After a 429 of the query, no query starts before this local time. */
   retryAt: number | null;
   editing: boolean;
+  /**
+   * Profile and ETag the draft was written against. Changes and If-Match come
+   * from here, not from `profile`: a refresh while editing must not turn an
+   * edit made elsewhere into part of this save. Only a reload after a conflict
+   * (shown to the player) moves it.
+   */
+  base: ProfileRead | null;
   /** What the player is typing. Separate from `profile`; refreshes never touch it. */
   draft: ProfileDraft;
   draftErrors: Partial<Record<keyof ProfileDraft, NameIssue>>;
@@ -84,6 +91,7 @@ const emptyLive: LiveProfile = {
   receivedAt: null,
   retryAt: null,
   editing: false,
+  base: null,
   draft: emptyDraft,
   draftErrors: {},
   save: { status: 'idle' },
@@ -213,14 +221,25 @@ export function loadProfile(options: { force?: boolean } = {}): Promise<void> {
     .then((read) => {
       if (started !== generation || id !== queryId) return;
       if (read.profile.id !== owner) throw new ProfileError('UNEXPECTED_RESPONSE');
-      update((current) => ({
-        ...confirmed(current, read),
-        status: 'ready',
-        error: null,
-        receivedAt: Date.now(),
-        retryAt: null,
-        reconciling: false,
-      }));
+      update((current) => {
+        const newest = confirmed(current, read);
+        const shown =
+          newest.profile && newest.etag ? { profile: newest.profile, etag: newest.etag } : null;
+        // After a conflict the player is shown this version: the next save starts from it.
+        const rebase = current.reconciling && current.editing;
+        return {
+          ...newest,
+          base:
+            rebase && current.profile && current.etag
+              ? (shown ?? { profile: current.profile, etag: current.etag })
+              : current.base,
+          status: 'ready',
+          error: null,
+          receivedAt: Date.now(),
+          retryAt: null,
+          reconciling: false,
+        };
+      });
     })
     .catch((caught: unknown) => {
       if (started !== generation || id !== queryId) return;
@@ -256,10 +275,11 @@ export function retryWaitMs(intent: SaveIntent | null, now = Date.now()): number
 /** Opens the editor with the confirmed names. Needs a confirmed profile. */
 export function startEditing() {
   update((current) =>
-    current.editing || !current.profile
+    current.editing || !current.profile || !current.etag
       ? {}
       : {
           editing: true,
+          base: { profile: current.profile, etag: current.etag },
           draft: { nombre: current.profile.nombre, apellidos: current.profile.apellidos },
           draftErrors: {},
           save: current.save.status === 'saved' ? { status: 'idle' } : current.save,
@@ -286,7 +306,13 @@ export function cancelEditing() {
   update((current) =>
     openIntent(current.save)
       ? {}
-      : { editing: false, draft: emptyDraft, draftErrors: {}, save: { status: 'idle' } },
+      : {
+          editing: false,
+          base: null,
+          draft: emptyDraft,
+          draftErrors: {},
+          save: { status: 'idle' },
+        },
   );
 }
 
@@ -326,6 +352,7 @@ async function attempt(intent: SaveIntent, started: number): Promise<void> {
       update((current) => ({
         ...confirmed(current, result),
         editing: false,
+        base: null,
         draft: emptyDraft,
         draftErrors: {},
         save: { status: 'saved', replayed: result.replayed },
@@ -409,8 +436,8 @@ export function saveProfile(): Promise<void> {
   const open = openIntent();
   if (open) return submit(open);
   if (saveInFlight) return saveInFlight;
-  const { editing, profile, etag, draft, reconciling, save } = state;
-  if (!editing || !profile || !etag || reconciling || save.status === 'reconcile') {
+  const { editing, base, draft, reconciling, save } = state;
+  if (!editing || !base || reconciling || save.status === 'reconcile') {
     return Promise.resolve();
   }
   const draftErrors: LiveProfile['draftErrors'] = {};
@@ -422,9 +449,9 @@ export function saveProfile(): Promise<void> {
     update(() => ({ draftErrors }));
     return Promise.resolve();
   }
-  const changes = profileChanges(profile, draft);
+  const changes = profileChanges(base.profile, draft);
   if (!changes) return Promise.resolve();
-  return submit({ key: randomUUID(), changes, ifMatch: etag });
+  return submit({ key: randomUUID(), changes, ifMatch: base.etag });
 }
 
 /** Retries the open intent (button, coming back to the view). Waits for Retry-After. */

@@ -352,6 +352,26 @@ describe('Estado del perfil', () => {
       expect(live()).toMatchObject({ save: { status: 'saved' }, profile: { version: 6 } });
     });
 
+    it('un refresco durante la edición no cambia la base: el guardado no pisa la otra edición', async () => {
+      await editing('Ana');
+      setDraftField('apellidos', 'López');
+      // Another device renamed the account while the editor stayed open.
+      get.mockResolvedValueOnce(read('ana', 4, { nombre: 'Anabel' }));
+      await loadProfile({ force: true });
+      patch.mockRejectedValueOnce(conflict());
+      get.mockResolvedValueOnce(read('ana', 4, { nombre: 'Anabel' }));
+
+      await saveProfile();
+      await flush();
+
+      expect(sent()).toEqual([['key-1', { apellidos: 'López' }, '"v3"']]);
+      expect(live()).toMatchObject({
+        save: { status: 'conflict' },
+        profile: { version: 4, nombre: 'Anabel' },
+        draft: { nombre: 'Ana', apellidos: 'López' },
+      });
+    });
+
     it('no permite confirmar hasta que la versión actual llegue', async () => {
       await editing('Mía');
       patch.mockRejectedValueOnce(conflict());
