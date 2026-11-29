@@ -165,6 +165,23 @@ export function useProfile(): ProfileState {
   return useSyncExternalStore(subscribe, getProfileState, getProfileState);
 }
 
+/**
+ * GET /me. On a 401 it renews once with the existing session code and repeats
+ * only if the same session got a new token (never for a development session).
+ */
+async function readProfile(token: string, development: boolean, started: number) {
+  try {
+    return await getProfile(token);
+  } catch (error) {
+    if (!(error instanceof ProfileError) || error.code !== 'AUTHENTICATION_REQUIRED') throw error;
+    if (development) throw error;
+    await restoreSession().catch(() => undefined);
+    const renewed = currentSession()?.backend?.accessToken;
+    if (started !== generation || !renewed || renewed === token) throw error;
+    return getProfile(renewed);
+  }
+}
+
 function queryBlocked(current: LiveProfile, now = Date.now()) {
   return current.retryAt !== null && now < current.retryAt;
 }
@@ -189,7 +206,8 @@ export function loadProfile(options: { force?: boolean } = {}): Promise<void> {
   const id = ++queryId;
   const owner = backend.usuario.id;
   update(() => ({ status: 'loading' }));
-  const request = getProfile(backend.accessToken)
+  const development = Boolean(currentSession()?.development);
+  const request = readProfile(backend.accessToken, development, started)
     .then((read) => {
       if (started !== generation || id !== queryId) return;
       if (read.profile.id !== owner) throw new ProfileError('UNEXPECTED_RESPONSE');

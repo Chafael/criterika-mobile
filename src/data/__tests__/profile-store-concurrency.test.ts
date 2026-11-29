@@ -229,6 +229,44 @@ describe('Concurrencia del perfil', () => {
   });
 
   describe('401', () => {
+    it('la consulta renueva una vez en la misma sesión y repite con el token nuevo', async () => {
+      renew.mockImplementation(async () => {
+        startSessionForTests(withToken(liveSession('ana'), 'token-renovado'));
+      });
+      get
+        .mockRejectedValueOnce(new ProfileError('AUTHENTICATION_REQUIRED', 401))
+        .mockResolvedValueOnce(read('ana', 3));
+
+      await loadProfile();
+
+      expect(renew).toHaveBeenCalledTimes(1);
+      expect(get.mock.calls.map(([token]) => token)).toEqual(['token-ana', 'token-renovado']);
+      expect(live()).toMatchObject({ status: 'ready', error: null, etag: '"v3"' });
+    });
+
+    it('si la renovación no da un token nuevo, la consulta no se repite y pide entrar', async () => {
+      renew.mockResolvedValue(undefined as never);
+      get.mockRejectedValue(new ProfileError('AUTHENTICATION_REQUIRED', 401));
+
+      await loadProfile();
+
+      expect(renew).toHaveBeenCalledTimes(1);
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(live()).toMatchObject({ status: 'error', error: { code: 'AUTHENTICATION_REQUIRED' } });
+    });
+
+    it('si la renovación cambia de sesión, descarta la consulta de la sesión anterior', async () => {
+      renew.mockImplementation(async () => {
+        startSessionForTests(liveSession('beto'));
+      });
+      get.mockRejectedValueOnce(new ProfileError('AUTHENTICATION_REQUIRED', 401));
+
+      await loadProfile();
+
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(live()).toMatchObject({ status: 'idle', profile: null, error: null });
+    });
+
     it('renueva una vez en la misma sesión y repite la misma intención', async () => {
       await editing();
       renew.mockImplementation(async () => {
