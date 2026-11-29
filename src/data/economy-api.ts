@@ -47,9 +47,10 @@ export type GemMovement = {
 export type GemMovements = { items: GemMovement[]; nextCursor: string | null };
 
 /**
- * Failure of an economy query. `code` is the problem code of the contract
- * (401 AUTHENTICATION_REQUIRED, 400 INVALID_CURSOR, 422 VALIDATION_FAILED,
- * 429 RATE_LIMITED, 500 INTERNAL_ERROR) or a local one: NETWORK_ERROR,
+ * Failure of an economy or shop request. `code` is the problem code of the
+ * contract (401 AUTHENTICATION_REQUIRED, 400 INVALID_CURSOR, 409
+ * INSUFFICIENT_GEMS, 422 VALIDATION_FAILED, 429 RATE_LIMITED, 500
+ * INTERNAL_ERROR...) or a local one: NETWORK_ERROR (also timeouts),
  * SERVER_UNAVAILABLE, UNEXPECTED_RESPONSE, API_CONFIGURATION_INVALID.
  */
 export class EconomyError extends Error {
@@ -69,6 +70,8 @@ const fallbackCodes: Record<number, string> = {
   400: 'INVALID_REQUEST',
   401: 'AUTHENTICATION_REQUIRED',
   403: 'FORBIDDEN',
+  404: 'RESOURCE_NOT_FOUND',
+  409: 'STATE_CONFLICT',
   422: 'VALIDATION_FAILED',
   429: 'RATE_LIMITED',
   500: 'INTERNAL_ERROR',
@@ -82,18 +85,41 @@ function apiRoot() {
   }
 }
 
-async function get(path: string, token: string): Promise<unknown> {
+/** Statuses whose Retry-After the app honors: 409 REQUEST_IN_PROGRESS, 429 and 503. */
+const retryAfterStatuses = new Set([409, 429, 503]);
+
+export type ApiRequest = {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  /** Sent as Idempotency-Key; the same key must be reused for every retry of one intent. */
+  idempotencyKey?: string;
+};
+export type ApiResponse = { value: unknown; status: number; headers: Headers };
+
+/**
+ * One authenticated request to the API. Errors become `EconomyError` with
+ * the contract code; a timeout or a dropped connection is NETWORK_ERROR,
+ * which for a write means the outcome is unknown, not that it failed.
+ */
+export async function apiRequest(
+  path: string,
+  token: string,
+  { method = 'GET', body, idempotencyKey }: ApiRequest = {},
+): Promise<ApiResponse> {
   const url = `${apiRoot()}${path}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
-      method: 'GET',
+      method,
       headers: {
         Accept: 'application/json, application/problem+json',
         Authorization: `Bearer ${token}`,
         'Cache-Control': 'no-store',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
     const value: unknown = await response.json().catch(() => null);
@@ -107,10 +133,12 @@ async function get(path: string, token: string): Promise<unknown> {
       throw new EconomyError(
         code,
         response.status,
-        response.status === 429 && Number.isFinite(wait) && wait > 0 ? Math.ceil(wait) : undefined,
+        retryAfterStatuses.has(response.status) && Number.isFinite(wait) && wait > 0
+          ? Math.ceil(wait)
+          : undefined,
       );
     }
-    return value;
+    return { value, status: response.status, headers: response.headers };
   } catch (error) {
     if (error instanceof EconomyError) throw error;
     throw new EconomyError('NETWORK_ERROR');
@@ -119,28 +147,32 @@ async function get(path: string, token: string): Promise<unknown> {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+async function get(path: string, token: string): Promise<unknown> {
+  return (await apiRequest(path, token)).value;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function record(value: unknown) {
+export function record(value: unknown) {
   if (!isRecord(value)) throw new EconomyError('UNEXPECTED_RESPONSE');
   return value;
 }
 
-function count(value: unknown, max = Number.MAX_SAFE_INTEGER) {
+export function count(value: unknown, max = Number.MAX_SAFE_INTEGER) {
   if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > max) {
     throw new EconomyError('UNEXPECTED_RESPONSE');
   }
   return value as number;
 }
 
-function text(value: unknown) {
+export function text(value: unknown) {
   if (typeof value !== 'string') throw new EconomyError('UNEXPECTED_RESPONSE');
   return value;
 }
 
-function instant(value: unknown) {
+export function instant(value: unknown) {
   if (!Number.isFinite(Date.parse(text(value)))) throw new EconomyError('UNEXPECTED_RESPONSE');
   return value as string;
 }
@@ -164,8 +196,9 @@ function lives(value: unknown): Lives {
   return result;
 }
 
-export async function getEconomy(token: string): Promise<Economy> {
-  const { gemas, xp, vidas, racha, calculadaEn } = record(await get('/me/economy', token));
+/** Validates an `Economy` of the contract (also embedded in shop answers). */
+export function parseEconomy(value: unknown): Economy {
+  const { gemas, xp, vidas, racha, calculadaEn } = record(value);
   const streak = record(racha);
   return {
     gemas: count(gemas),
@@ -178,6 +211,10 @@ export async function getEconomy(token: string): Promise<Economy> {
     },
     calculadaEn: instant(calculadaEn),
   };
+}
+
+export async function getEconomy(token: string): Promise<Economy> {
+  return parseEconomy(await get('/me/economy', token));
 }
 
 export async function getProgress(token: string): Promise<ProgressSummary> {
