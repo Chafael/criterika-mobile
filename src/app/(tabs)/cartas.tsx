@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { RewardCardArt } from '@/components/activities/reward-card-art';
+import { DemoNotice } from '@/components/demo-notice';
 import { useDemoProgress } from '@/data/demo-progress';
 import { demoClosingId, useDemoPlayer, useLevelPath } from '@/data/level-path';
 import { radii, spacing, typography, useColors } from '@/theme';
@@ -11,6 +12,7 @@ export default function Cartas() {
   const { completed } = useDemoProgress(useDemoPlayer());
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <DemoNotice message="Esta colección muestra cartas obtenidas en niveles de prueba." />
       <Text accessibilityRole="header" style={[typography.headline, { color: colors.textPrimary }]}>
         Mi colección
       </Text>

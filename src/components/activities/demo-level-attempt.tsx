@@ -20,6 +20,7 @@ import { MemoramaGame } from '@/components/activities/memorama-game';
 import { QuestionGame } from '@/components/activities/question-game';
 import { WordSearchGame } from '@/components/activities/word-search-game';
 import { AlertDialog } from '@/components/alert/alert-dialog';
+import { DemoNotice } from '@/components/demo-notice';
 import { PrimaryButton } from '@/components/primary-button';
 import type { ActivityGameProps, ActivityOutcome } from '@/data/activity';
 import {
@@ -221,6 +222,7 @@ export function DemoLevelAttempt({
         ref={scroll}
         key={`${activity.name}:${activity.execution}`}
         contentContainerStyle={[styles.content, wide && styles.wide]}>
+        <DemoNotice message="Este nivel y sus recompensas son de prueba." />
         {activity.execution > 1 && (
           <View style={styles.recovery}>
             <RecoveryIcon color={palette.tabActive} />
