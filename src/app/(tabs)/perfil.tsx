@@ -4,8 +4,11 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { EconomyPanel } from '@/components/economy/economy-panel';
 import { PrimaryButton } from '@/components/primary-button';
 import { signOut, useSession } from '@/data/session';
+import { devTools } from '@/dev';
 import { useRefreshEconomyOnFocus } from '@/hooks/use-economy';
 import { spacing, typography, useColors } from '@/theme';
+
+const DevSessionCloser = devTools?.DevSessionCloser;
 
 export default function Perfil() {
   const colors = useColors();
@@ -44,6 +47,7 @@ export default function Perfil() {
           }
         }}
       />
+      {DevSessionCloser ? <DevSessionCloser /> : null}
     </ScrollView>
   );
 }

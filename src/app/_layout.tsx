@@ -36,7 +36,7 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (!session?.backend) return;
+    if (!session?.backend || session.development) return;
     const delay =
       restoration === 'error'
         ? 30000
