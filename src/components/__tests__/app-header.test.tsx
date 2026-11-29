@@ -18,4 +18,12 @@ describe('AppHeader', () => {
 
     expect(screen.getByRole('image', { name: 'Criterika' })).toBeOnTheScreen();
   });
+
+  it('no presenta saldos de ejemplo mientras los datos reales no están disponibles', async () => {
+    await render(<AppHeader stats={null} />);
+    expect(
+      screen.getByLabelText('Saldo y progreso del servidor pendientes de cargar'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByLabelText('450 gemas')).toBeNull();
+  });
 });

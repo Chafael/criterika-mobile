@@ -8,7 +8,7 @@ import { icons, images } from '@/media';
 import { radii, shadows, sizes, spacing, typography, useColors } from '@/theme';
 
 type AppHeaderProps = {
-  stats: PlayerStats;
+  stats: PlayerStats | null;
 };
 
 /** Top bar with logo and player counters (Figma 1:534 light, 119:1566 dark). */
@@ -17,11 +17,7 @@ export function AppHeader({ stats }: AppHeaderProps) {
   const insets = useSafeAreaInsets();
 
   return (
-    <View
-      style={[
-        styles.root,
-        { paddingTop: insets.top, backgroundColor: colors.barBackground },
-      ]}>
+    <View style={[styles.root, { paddingTop: insets.top, backgroundColor: colors.barBackground }]}>
       <View style={styles.content}>
         <View style={[styles.logoFrame, { backgroundColor: colors.logoBackdrop }]}>
           <Image
@@ -33,26 +29,34 @@ export function AppHeader({ stats }: AppHeaderProps) {
             accessibilityLabel="Criterika"
           />
         </View>
-        <View style={styles.counters}>
-          <Counter
-            Icon={icons.lives}
-            iconColor={colors.lives}
-            value={stats.lives}
-            accessibilityLabel={`${stats.lives} vidas`}
-          />
-          <Counter
-            Icon={icons.gems}
-            iconColor={colors.gems}
-            value={stats.gems}
-            accessibilityLabel={`${stats.gems} gemas`}
-          />
-          <Counter
-            Icon={icons.streak}
-            iconColor={colors.streak}
-            value={stats.streakDays}
-            accessibilityLabel={`Racha de ${stats.streakDays} días`}
-          />
-        </View>
+        {stats ? (
+          <View style={styles.counters}>
+            <Counter
+              Icon={icons.lives}
+              iconColor={colors.lives}
+              value={stats.lives}
+              accessibilityLabel={`${stats.lives} vidas`}
+            />
+            <Counter
+              Icon={icons.gems}
+              iconColor={colors.gems}
+              value={stats.gems}
+              accessibilityLabel={`${stats.gems} gemas`}
+            />
+            <Counter
+              Icon={icons.streak}
+              iconColor={colors.streak}
+              value={stats.streakDays}
+              accessibilityLabel={`Racha de ${stats.streakDays} días`}
+            />
+          </View>
+        ) : (
+          <Text
+            accessibilityLabel="Saldo y progreso del servidor pendientes de cargar"
+            style={[typography.caption, { color: colors.textSecondary }]}>
+            Saldo no disponible
+          </Text>
+        )}
       </View>
     </View>
   );
