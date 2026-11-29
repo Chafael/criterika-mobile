@@ -45,6 +45,12 @@ let state: EconomyState = demo;
 let accountId: string | null = null;
 let inFlight: Promise<void> | null = null;
 let generation = 0;
+/**
+ * Grows each time a server economy is applied. A query remembers the value it
+ * started with: if it changed, a newer economy was confirmed meanwhile and the
+ * query must not replace it. A counter, unlike the clock, cannot tie.
+ */
+let revision = 0;
 const listeners = new Set<() => void>();
 
 function setState(next: EconomyState) {
@@ -94,30 +100,31 @@ export function refreshEconomy(options: { force?: boolean } = {}): Promise<void>
   if (fresh && !options.force) return Promise.resolve();
 
   const started = generation;
-  const startedAt = Date.now();
-  const previous = state;
-  setState({ ...previous, status: 'loading' });
+  const since = revision;
+  setState({ ...state, status: 'loading' });
   const request = Promise.all([getEconomy(token), getProgress(token)])
     .then(([economy, progress]) => {
-      if (started !== generation) return;
-      // A receipt confirmed while this query was in flight is newer: keep it.
-      const newer =
-        state.mode === 'live' && state.receivedAt !== null && state.receivedAt > startedAt
-          ? state
-          : null;
+      if (started !== generation || state.mode !== 'live') return;
+      // An economy confirmed while this query was in flight is newer: keep it.
+      if (revision !== since) {
+        setState({ ...state, status: 'ready', progress, error: null });
+        return;
+      }
+      revision += 1;
       setState({
         mode: 'live',
         status: 'ready',
-        economy: newer?.economy ?? economy,
+        economy,
         progress,
         error: null,
-        receivedAt: newer?.receivedAt ?? Date.now(),
+        receivedAt: Date.now(),
       });
     })
     .catch((error: unknown) => {
-      if (started !== generation) return;
+      if (started !== generation || state.mode !== 'live') return;
+      // Report the failure over the current data, never over an older copy.
       setState({
-        ...previous,
+        ...state,
         status: 'error',
         error: error instanceof EconomyError ? error : new EconomyError('UNEXPECTED_RESPONSE'),
       });
@@ -129,14 +136,27 @@ export function refreshEconomy(options: { force?: boolean } = {}): Promise<void>
   return request;
 }
 
+/** Current economy revision. A query passes it back to `applyServerEconomy` as `since`. */
+export function economyRevision(): number {
+  return revision;
+}
+
 /**
  * Replaces the shared economy with one the server confirmed (a purchase
  * receipt or the shop answer). Ignored when another account signed in or the
- * session is not live. The app never derives balances on its own.
+ * session is not live. With `since`, the answer of a query that started at
+ * that revision is ignored if another economy was applied meanwhile. The app
+ * never derives balances on its own.
  */
-export function applyServerEconomy(economy: Economy, forAccount: string) {
+export function applyServerEconomy(
+  economy: Economy,
+  forAccount: string,
+  options: { since?: number } = {},
+) {
   syncWithSession();
   if (state.mode !== 'live' || accountId !== forAccount) return;
+  if (options.since !== undefined && options.since !== revision) return;
+  revision += 1;
   setState({
     ...state,
     // Without progress the view is not complete: keep asking for it.

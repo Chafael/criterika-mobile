@@ -1,6 +1,6 @@
 import { EconomyError, getEconomy, getProgress } from '@/data/economy-api';
 import { getEconomyState, refreshEconomy, resetEconomyForTests } from '@/data/economy-store';
-import { getLifePackages, purchaseLives } from '@/data/life-shop-api';
+import { getLifePackages, purchaseLives, type LifePackages } from '@/data/life-shop-api';
 import {
   buyLives,
   getLifeShopState,
@@ -265,5 +265,187 @@ describe('Intención de compra de vidas', () => {
     const state = getEconomyState();
     expect(state.mode === 'live' && state.economy?.gemas).toBe(999);
     expect(getLifeShopState().packages.packages).toEqual(samplePackages.paquetes);
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Lets pending promise callbacks run. Not a timed wait. */
+const settle = () => new Promise<void>((done) => setImmediate(done));
+
+/** What the server answers once VIDA_1 was charged: 3 lives, so VIDAS_3 is over the cap. */
+const afterPurchase: LifePackages = {
+  paquetes: samplePackages.paquetes.map((item) =>
+    item.id === 'VIDAS_3' ? { ...item, disponible: false, motivosBloqueo: ['LIMITE_VIDAS'] } : item,
+  ),
+  economia: sampleReceipt.economia,
+};
+
+describe('Economía confirmada ante respuestas atrasadas', () => {
+  const gems = () => {
+    const state = getEconomyState();
+    return state.mode === 'live' ? state.economy?.gemas : undefined;
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    buy.mockReset();
+    jest.mocked(getLifePackages).mockReset();
+    jest.mocked(getEconomy).mockReset();
+    mockKeys = 0;
+    resetSessionForTests();
+    resetEconomyForTests();
+    resetLifeShopForTests({ retryDelaysMs: [] });
+    jest.mocked(getEconomy).mockResolvedValue(shopEconomy);
+    jest.mocked(getProgress).mockResolvedValue(sampleProgress);
+    jest.mocked(getLifePackages).mockResolvedValue(samplePackages);
+    startSessionForTests(liveSession('ana'));
+    await refreshEconomy({ force: true });
+    await loadLifePackages();
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('una consulta de paquetes anterior a la compra no restaura el saldo', async () => {
+    const stale = deferred<LifePackages>();
+    const fresh = deferred<LifePackages>();
+    jest
+      .mocked(getLifePackages)
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+    buy.mockResolvedValueOnce(confirmed());
+
+    const staleLoad = loadLifePackages();
+    await buyLives('VIDA_1');
+    expect(gems()).toBe(350);
+    // The receipt forces a new query instead of joining the old one.
+    expect(getLifePackages).toHaveBeenCalledTimes(3);
+
+    stale.resolve(samplePackages);
+    await staleLoad;
+    expect(gems()).toBe(350);
+
+    fresh.resolve(afterPurchase);
+    await settle();
+    expect(gems()).toBe(350);
+    expect(getLifeShopState().packages).toEqual({
+      status: 'ready',
+      packages: afterPurchase.paquetes,
+      error: null,
+    });
+  });
+
+  it('la disponibilidad anterior a la compra no reemplaza la posterior', async () => {
+    const stale = deferred<LifePackages>();
+    jest
+      .mocked(getLifePackages)
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(afterPurchase);
+    buy.mockResolvedValueOnce(confirmed());
+
+    const staleLoad = loadLifePackages();
+    await buyLives('VIDA_1');
+    await settle();
+    expect(getLifeShopState().packages.packages).toEqual(afterPurchase.paquetes);
+
+    stale.resolve(samplePackages);
+    await staleLoad;
+
+    expect(getLifeShopState().packages).toMatchObject({
+      status: 'ready',
+      packages: afterPurchase.paquetes,
+    });
+    expect(gems()).toBe(350);
+  });
+
+  it('una consulta de economía que falla tarde avisa sin volver al saldo anterior', async () => {
+    const stale = deferred<typeof shopEconomy>();
+    jest.mocked(getEconomy).mockReturnValueOnce(stale.promise);
+    jest.mocked(getLifePackages).mockResolvedValue(afterPurchase);
+    buy.mockResolvedValueOnce(confirmed());
+
+    const staleRefresh = refreshEconomy({ force: true });
+    await buyLives('VIDA_1');
+    await settle();
+    expect(gems()).toBe(350);
+
+    stale.reject(network());
+    await staleRefresh;
+
+    const state = getEconomyState();
+    expect(state).toMatchObject({ mode: 'live', status: 'error', economy: { gemas: 350 } });
+    expect(state.mode === 'live' && state.progress).toEqual(sampleProgress);
+    expect(state.mode === 'live' && state.error?.code).toBe('NETWORK_ERROR');
+  });
+
+  it('una consulta y una confirmación en el mismo milisegundo conservan el recibo', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(5000);
+    const stale = deferred<typeof shopEconomy>();
+    jest.mocked(getEconomy).mockReturnValueOnce(stale.promise);
+    const freshPackages = deferred<LifePackages>();
+    jest.mocked(getLifePackages).mockReturnValueOnce(freshPackages.promise);
+    buy.mockResolvedValueOnce(confirmed());
+
+    const staleRefresh = refreshEconomy({ force: true });
+    await buyLives('VIDA_1');
+    stale.resolve(shopEconomy);
+    await staleRefresh;
+
+    expect(gems()).toBe(350);
+    expect(getEconomyState()).toMatchObject({ status: 'ready', progress: sampleProgress });
+  });
+
+  it('una consulta de paquetes no pisa una economía aplicada después de que empezó', async () => {
+    const stale = deferred<LifePackages>();
+    jest.mocked(getLifePackages).mockReturnValueOnce(stale.promise);
+    jest.mocked(getEconomy).mockResolvedValueOnce({ ...shopEconomy, gemas: 600 });
+
+    const staleLoad = loadLifePackages();
+    await refreshEconomy({ force: true });
+    stale.resolve(samplePackages);
+    await staleLoad;
+
+    expect(gems()).toBe(600);
+    expect(getLifeShopState().packages.packages).toEqual(samplePackages.paquetes);
+  });
+
+  it('una consulta sin compra intermedia sí actualiza el saldo', async () => {
+    const answer = deferred<typeof shopEconomy>();
+    jest.mocked(getEconomy).mockReturnValueOnce(answer.promise);
+
+    const refresh = refreshEconomy({ force: true });
+    answer.resolve({ ...shopEconomy, gemas: 600 });
+    await refresh;
+
+    expect(gems()).toBe(600);
+  });
+
+  it('A → B → A descarta la compra y los paquetes que pidió la primera sesión de A', async () => {
+    const stalePurchase = deferred<ReturnType<typeof confirmed>>();
+    const stalePackages = deferred<LifePackages>();
+    buy.mockReturnValueOnce(stalePurchase.promise);
+    jest.mocked(getLifePackages).mockReturnValueOnce(stalePackages.promise);
+
+    const pendingLoad = loadLifePackages();
+    const pendingBuy = buyLives('VIDA_1');
+    startSessionForTests(liveSession('beto'));
+    startSessionForTests(liveSession('ana'));
+    stalePurchase.resolve(confirmed());
+    stalePackages.resolve({ ...samplePackages, economia: { ...shopEconomy, gemas: 999 } });
+    await Promise.all([pendingBuy, pendingLoad]);
+
+    expect(getLifeShopState()).toEqual({
+      packages: { status: 'idle', packages: null, error: null },
+      purchase: { status: 'idle' },
+    });
+    expect(getEconomyState()).toMatchObject({ mode: 'live', status: 'idle', economy: null });
   });
 });

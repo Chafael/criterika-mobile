@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 
 import { EconomyError } from '@/data/economy-api';
-import { applyServerEconomy, refreshEconomy } from '@/data/economy-store';
+import { applyServerEconomy, economyRevision, refreshEconomy } from '@/data/economy-store';
 import {
   classifyPurchaseFailure,
   getLifePackages,
@@ -52,6 +52,8 @@ let state: LifeShopState = initial;
 let accountId: string | null = null;
 let generation = 0;
 let packagesInFlight: Promise<void> | null = null;
+/** Identifies the latest packages query: an older one is ignored when it answers. */
+let packagesRequest = 0;
 let purchaseInFlight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -77,6 +79,7 @@ function syncWithSession() {
   if (next === accountId) return;
   accountId = next;
   generation += 1;
+  packagesRequest += 1;
   packagesInFlight = null;
   purchaseInFlight = null;
   setState(initial);
@@ -107,30 +110,36 @@ export function openIntent(purchase: PurchaseState = state.purchase): PurchaseIn
     : null;
 }
 
-/** Loads the packages. The economy in the answer updates the shared one. */
-export function loadLifePackages(): Promise<void> {
+/**
+ * Loads the packages. The economy in the answer updates the shared one unless
+ * another economy was confirmed after the query started. Concurrent calls
+ * share one query; `fresh` (after a purchase) drops it and asks again, so the
+ * availability and balance reflect the charge.
+ */
+export function loadLifePackages(options: { fresh?: boolean } = {}): Promise<void> {
   syncWithSession();
   const backend = currentSession()?.backend;
   if (!backend) return Promise.resolve();
-  if (packagesInFlight) return packagesInFlight;
-  const started = generation;
+  if (packagesInFlight && !options.fresh) return packagesInFlight;
+  const id = ++packagesRequest;
+  const since = economyRevision();
   const owner = backend.usuario.id;
   setState({ ...state, packages: { ...state.packages, status: 'loading' } });
   const request = getLifePackages(backend.accessToken)
     .then(({ paquetes, economia }) => {
-      if (started !== generation) return;
+      if (id !== packagesRequest) return;
       setState({ ...state, packages: { status: 'ready', packages: paquetes, error: null } });
-      applyServerEconomy(economia, owner);
+      applyServerEconomy(economia, owner, { since });
     })
     .catch((error: unknown) => {
-      if (started !== generation) return;
+      if (id !== packagesRequest) return;
       setState({
         ...state,
         packages: { ...state.packages, status: 'error', error: asError(error) },
       });
     })
     .finally(() => {
-      if (started === generation) packagesInFlight = null;
+      if (id === packagesRequest) packagesInFlight = null;
     });
   packagesInFlight = request;
   return request;
@@ -158,8 +167,10 @@ async function attempt(intent: PurchaseIntent, started: number): Promise<void> {
       );
       if (started !== generation) return;
       setPurchase({ status: 'confirmed', receipt, replayed });
+      // The receipt shows what this purchase did; the fresh query after it
+      // brings the current economy and availability.
       applyServerEconomy(receipt.economia, intent.accountId);
-      void loadLifePackages();
+      void loadLifePackages({ fresh: true });
       return;
     } catch (caught) {
       if (started !== generation) return;
@@ -229,6 +240,7 @@ export function resetLifeShopForTests(options: { retryDelaysMs?: number[] } = {}
   retryDelaysMs = options.retryDelaysMs ?? [1000, 3000];
   accountId = null;
   generation += 1;
+  packagesRequest += 1;
   packagesInFlight = null;
   purchaseInFlight = null;
   setState(initial);
