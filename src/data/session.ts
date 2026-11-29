@@ -60,6 +60,16 @@ function setSession(next: Session | null) {
   listeners.forEach((listener) => listener());
 }
 
+/** Notifies every sign in, sign out and account change. */
+export function subscribeSession(listener: () => void) {
+  return subscribe(listener);
+}
+
+/** Current session outside React. */
+export function currentSession(): Session | null {
+  return session;
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -136,8 +146,7 @@ export async function verifyAccessCode(code: string, key?: string): Promise<Veri
       key ?? createRegistrationKey(),
     );
     if (pending !== current) return { status: 'no-pending' };
-    pending = null;
-    setSession({ email: backend.usuario.correo, firstName: backend.usuario.nombre, backend });
+    startBackendSession(backend);
     return { status: 'verified' };
   }
   if (code.trim().toUpperCase() === mockExpiredCode) {
@@ -178,6 +187,12 @@ export async function resetPassword(password: string): Promise<void> {
   resetEmail = null;
 }
 
+/** Starts a session issued by the backend. The tokens stay in memory only. */
+export function startBackendSession(backend: RegistrationSession) {
+  pending = null;
+  setSession({ email: backend.usuario.correo, firstName: backend.usuario.nombre, backend });
+}
+
 export function signOut() {
   pending = null;
   setSession(null);
@@ -189,4 +204,10 @@ export function resetSessionForTests() {
   pending = null;
   resetEmail = null;
   setSession(null);
+}
+
+/** Starts a session directly. Only for tests. */
+export function startSessionForTests(next: Session) {
+  pending = null;
+  setSession(next);
 }
