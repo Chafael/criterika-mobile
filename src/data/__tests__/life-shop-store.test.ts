@@ -13,7 +13,7 @@ import { liveSession, sampleProgress } from '@/test-utils/economy';
 import { samplePackages, sampleReceipt, shopEconomy } from '@/test-utils/life-shop';
 
 let mockKeys = 0;
-jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${++mockKeys}` }));
+jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => `key-${++mockKeys}` }));
 jest.mock('@/data/economy-api', () => ({
   ...jest.requireActual('@/data/economy-api'),
   getEconomy: jest.fn(),

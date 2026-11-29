@@ -1,4 +1,4 @@
-import { randomUUID } from 'expo-crypto';
+import { createIdempotencyKey } from './idempotency-key';
 import { resolveApiRoot } from './api-configuration';
 
 export const registrationEnabled = Boolean(process.env.EXPO_PUBLIC_API_URL?.trim());
@@ -59,7 +59,7 @@ export function retainRegistrationKey(error: unknown) {
   return error instanceof RegistrationError && error.retryable;
 }
 
-export const createRegistrationKey = randomUUID;
+export const createRegistrationKey = createIdempotencyKey;
 
 export function apiRoot() {
   try {
