@@ -76,7 +76,7 @@ Cubre: `GET` con ETag de la misma versión, `PATCH` con Unicode que sube la vers
 
 ### Resultado registrado
 
-- Fecha: 2026-11-29. Móvil en `a15458e`.
+- Fecha: 2026-11-29. Móvil en `a15458e` y backend (`criterika-backend`) en `b777d08`.
 - Entorno: backend local con PostgreSQL desechable y la cuenta ficticia `movil-ana`.
 - `PASS src/__tests__/perfil-api-real.test.ts`: "GET, PATCH, replay de la misma intención y 412 con una versión vieja" (185 ms). 1 prueba pasada de 1.
 - El token se revocó al final con logout: `204`.
