@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AlertDialog } from '@/components/alert/alert-dialog';
+import { DemoNotice } from '@/components/demo-notice';
 import { PrimaryButton } from '@/components/primary-button';
 import {
   demoLifePackages,
@@ -22,6 +23,7 @@ export default function Tienda() {
   return (
     <ScrollView contentContainerStyle={[styles.root, { backgroundColor: colors.background }]}>
       <View style={styles.content}>
+        <DemoNotice message="Las compras y los saldos de esta tienda son de prueba." />
         <Text
           accessibilityRole="header"
           style={[typography.headline, { color: colors.textPrimary }]}>
