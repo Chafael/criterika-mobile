@@ -8,6 +8,7 @@ import {
 } from '@/data/player-auth';
 import {
   createRegistrationKey,
+  authRequest,
   registrationEnabled,
   RegistrationError,
   resendRegistration,
@@ -253,13 +254,27 @@ export async function resendAccessCode(key?: string): Promise<void> {
 }
 
 /** Sends a one-time reset link (valid for 10 minutes) to the email. */
-export async function requestPasswordReset(email: string): Promise<void> {
-  if (registrationEnabled) return;
+export async function requestPasswordReset(email: string, key?: string): Promise<void> {
+  if (registrationEnabled) {
+    await authRequest('/auth/password-reset-requests', {
+      key: key ?? createRegistrationKey(),
+      data: { correo: normalizeEmail(email) },
+    });
+    return;
+  }
   resetEmail = normalizeEmail(email);
 }
 
 /** Saves the new password for the email that asked for the reset link. */
-export async function resetPassword(password: string): Promise<void> {
+export async function resetPassword(password: string, token?: string, key?: string): Promise<void> {
+  if (registrationEnabled) {
+    if (!token) throw new RegistrationError('CODE_INVALID');
+    await authRequest('/auth/password-resets', {
+      key: key ?? createRegistrationKey(),
+      data: { token, nuevaContrasena: password },
+    });
+    return;
+  }
   if (resetEmail) {
     const email = resetEmail;
     accounts = accounts.map((account) =>
