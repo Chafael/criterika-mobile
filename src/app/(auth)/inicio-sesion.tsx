@@ -8,7 +8,6 @@ import { AlertDialog } from '@/components/alert/alert-dialog';
 import { AuthButton } from '@/components/auth/auth-button';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { TextField } from '@/components/auth/text-field';
-import { registrationEnabled } from '@/data/registration-api';
 import { signIn } from '@/data/session';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
@@ -27,24 +26,31 @@ export default function InicioSesion() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [banner, setBanner] = useState<AlertContent | null>(null);
   const [blocked, setBlocked] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
-    if (registrationEnabled) {
-      setBanner({
-        title: 'Inicio de sesión en preparación',
-        message: 'Por ahora puedes entrar al terminar el registro de una cuenta nueva.',
-      });
-      return;
-    }
+    if (submitting) return;
     setBanner(null);
-    const result = await signIn(email, password);
-    if (result.status === 'invalid-credentials') {
-      setBanner(invalidCredentialsAlert);
-    } else if (result.status === 'blocked') {
-      setBlocked(true);
-    } else {
-      setPassword('');
-      router.push('/codigo-acceso');
+    setSubmitting(true);
+    try {
+      const result = await signIn(email, password);
+      if (result.status === 'invalid-credentials') {
+        setBanner(invalidCredentialsAlert);
+      } else if (result.status === 'blocked') {
+        setBlocked(true);
+      } else if (result.status === 'code-sent') {
+        setPassword('');
+        router.push('/codigo-acceso');
+      } else {
+        setPassword('');
+      }
+    } catch {
+      setBanner({
+        title: 'No se pudo iniciar sesión',
+        message: 'Revisa tu conexión y vuelve a intentarlo.',
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -146,6 +152,7 @@ export default function InicioSesion() {
             height={52}
             icon={{ Icon: icons.arrowForward, width: 13.333, height: 13.333 }}
             onPress={submit}
+            disabled={submitting}
             style={styles.submit}
           />
         </View>

@@ -1,6 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
 import {
+  loginPlayer,
+  logoutPlayer,
+  refreshPlayerSession,
+  savePlayerSession,
+} from '@/data/player-auth';
+import {
   createRegistrationKey,
   registrationEnabled,
   RegistrationError,
@@ -22,10 +28,13 @@ export type Session = {
 export type SignInResult =
   | { status: 'code-sent'; email: string }
   | { status: 'invalid-credentials' }
-  | { status: 'blocked' };
+  | { status: 'blocked' }
+  | { status: 'signed-in' };
 
 export type VerifyCodeResult =
-  { status: 'verified' } | { status: 'expired' } | { status: 'no-pending' };
+  | { status: 'verified' }
+  | { status: 'expired' }
+  | { status: 'no-pending' };
 
 export type RegisterInput = {
   firstName: string;
@@ -45,6 +54,11 @@ export type RegisterResult = { status: 'code-sent'; email: string };
  */
 let accounts: MockAccount[] = [...mockAccounts];
 let session: Session | null = null;
+let restoration: 'loading' | 'ready' | 'error' = registrationEnabled ? 'loading' : 'ready';
+let restoreTask: Promise<void> | null = null;
+let signingOut = false;
+let generation = 0;
+let loginIntent: { email: string; password: string; key: string } | null = null;
 /** Account waiting for its access code (after sign in or sign up). */
 let pending:
   | { kind: 'demo'; account: MockAccount }
@@ -58,6 +72,57 @@ const listeners = new Set<() => void>();
 function setSession(next: Session | null) {
   session = next;
   listeners.forEach((listener) => listener());
+}
+
+export function useSessionRestoration() {
+  return useSyncExternalStore(
+    subscribe,
+    () => restoration,
+    () => restoration,
+  );
+}
+
+export function restoreSession() {
+  if (!registrationEnabled) return Promise.resolve();
+  if (signingOut) return Promise.resolve();
+  if (restoreTask) return restoreTask;
+  const current = generation;
+  restoration = 'loading';
+  listeners.forEach((listener) => listener());
+  restoreTask = (async () => {
+    try {
+      const backend = await refreshPlayerSession();
+      if (current !== generation) return;
+      setSession(
+        backend
+          ? { email: backend.usuario.correo, firstName: backend.usuario.nombre, backend }
+          : null,
+      );
+      restoration = 'ready';
+    } catch (error) {
+      if (current !== generation) return;
+      if (
+        error instanceof RegistrationError &&
+        [
+          'AUTHENTICATION_REQUIRED',
+          'REFRESH_REUSED',
+          'OPERATION_FORBIDDEN',
+          'STATE_CONFLICT',
+          'REFRESH_RECOVERY_EXPIRED',
+        ].includes(error.code)
+      ) {
+        setSession(null);
+        restoration = 'ready';
+      } else {
+        restoration = 'error';
+      }
+    } finally {
+      listeners.forEach((listener) => listener());
+    }
+  })().finally(() => {
+    restoreTask = null;
+  });
+  return restoreTask;
 }
 
 function subscribe(listener: () => void) {
@@ -87,7 +152,27 @@ export function useSession(): Session | null {
 
 /** Checks the credentials and, when valid, sends an access code to the email. */
 export async function signIn(email: string, password: string): Promise<SignInResult> {
-  if (registrationEnabled) return { status: 'invalid-credentials' };
+  if (registrationEnabled) {
+    const normalized = normalizeEmail(email);
+    if (!loginIntent || loginIntent.email !== normalized || loginIntent.password !== password) {
+      loginIntent = { email: normalized, password, key: createRegistrationKey() };
+    }
+    const current = loginIntent;
+    try {
+      const backend = await loginPlayer(normalized, password, current.key);
+      await savePlayerSession(backend);
+      loginIntent = null;
+      pending = null;
+      setSession({ email: backend.usuario.correo, firstName: backend.usuario.nombre, backend });
+      return { status: 'signed-in' };
+    } catch (error) {
+      if (error instanceof RegistrationError && !error.retryable) loginIntent = null;
+      if (error instanceof RegistrationError && error.code === 'INVALID_CREDENTIALS') {
+        return { status: 'invalid-credentials' };
+      }
+      throw error;
+    }
+  }
   const account = findAccount(email);
   if (account?.status === 'blocked') {
     return { status: 'blocked' };
@@ -136,6 +221,12 @@ export async function verifyAccessCode(code: string, key?: string): Promise<Veri
       key ?? createRegistrationKey(),
     );
     if (pending !== current) return { status: 'no-pending' };
+    try {
+      await savePlayerSession(backend);
+    } catch {
+      throw new RegistrationError('SESSION_STORAGE_ERROR', true);
+    }
+    if (pending !== current) return { status: 'no-pending' };
     pending = null;
     setSession({ email: backend.usuario.correo, firstName: backend.usuario.nombre, backend });
     return { status: 'verified' };
@@ -178,9 +269,37 @@ export async function resetPassword(password: string): Promise<void> {
   resetEmail = null;
 }
 
-export function signOut() {
-  pending = null;
-  setSession(null);
+export async function signOut() {
+  if (signingOut) return;
+  signingOut = true;
+  generation += 1;
+  try {
+    const backend = session?.backend;
+    if (backend) {
+      try {
+        const fresh = await refreshPlayerSession();
+        if (!fresh) throw new RegistrationError('SESSION_STORAGE_ERROR');
+        await logoutPlayer(fresh);
+      } catch (error) {
+        if (
+          !(error instanceof RegistrationError) ||
+          !['AUTHENTICATION_REQUIRED', 'REFRESH_REUSED', 'OPERATION_FORBIDDEN'].includes(error.code)
+        ) {
+          throw error;
+        }
+      }
+    }
+    pending = null;
+    loginIntent = null;
+    restoration = 'ready';
+    setSession(null);
+  } finally {
+    signingOut = false;
+    if (restoration === 'loading') {
+      restoration = 'ready';
+      listeners.forEach((listener) => listener());
+    }
+  }
 }
 
 /** Restores the initial mock state. Only for tests. */
