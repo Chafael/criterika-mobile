@@ -25,6 +25,8 @@ type PrimaryButtonProps = {
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
   accessibilityHint?: string;
+  /** Spoken name when the visible label alone is not enough. Defaults to `label`. */
+  accessibilityLabel?: string;
   palette?: PrimaryButtonPalette;
   /** Face height in px (52 by default, 130:2101). */
   height?: number;
@@ -47,6 +49,7 @@ export function PrimaryButton({
   onPress,
   style,
   accessibilityHint,
+  accessibilityLabel,
   palette,
   height = sizes.primaryButtonHeight,
   labelStyle,
@@ -78,7 +81,7 @@ export function PrimaryButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
       disabled={disabled}
