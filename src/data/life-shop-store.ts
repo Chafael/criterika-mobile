@@ -1,0 +1,236 @@
+import { randomUUID } from 'expo-crypto';
+import { useSyncExternalStore } from 'react';
+
+import { EconomyError } from '@/data/economy-api';
+import { applyServerEconomy, refreshEconomy } from '@/data/economy-store';
+import {
+  classifyPurchaseFailure,
+  getLifePackages,
+  purchaseLives,
+  type LifePackage,
+  type LifePackageId,
+  type LifePurchase,
+} from '@/data/life-shop-api';
+import { currentSession, subscribeSession } from '@/data/session';
+
+/**
+ * One purchase the player asked for. The key is created once and sent on
+ * every retry, so the server charges at most once. Only these three values
+ * are kept, in memory: no token. The project has no secure storage, so an
+ * intent does not survive closing the app.
+ */
+export type PurchaseIntent = { key: string; packageId: LifePackageId; accountId: string };
+
+export type PurchaseState =
+  | { status: 'idle' }
+  /** Request in flight. Buttons stay disabled. */
+  | { status: 'submitting'; intent: PurchaseIntent; error: EconomyError | null }
+  /** The server may have charged: resolve with the same key, never report a failure. */
+  | { status: 'uncertain'; intent: PurchaseIntent; error: EconomyError }
+  /** Refused before the purchase ran (rate limit, session): retry later with the same key. */
+  | { status: 'waiting'; intent: PurchaseIntent; error: EconomyError }
+  | { status: 'confirmed'; receipt: LifePurchase; replayed: boolean }
+  | { status: 'rejected'; packageId: LifePackageId; error: EconomyError };
+
+export type PackagesState = {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  packages: LifePackage[] | null;
+  error: EconomyError | null;
+};
+
+export type LifeShopState = { packages: PackagesState; purchase: PurchaseState };
+
+/** Automatic retries of an uncertain result before asking the player to tap again. */
+let retryDelaysMs = [1000, 3000];
+
+const initial: LifeShopState = {
+  packages: { status: 'idle', packages: null, error: null },
+  purchase: { status: 'idle' },
+};
+
+let state: LifeShopState = initial;
+let accountId: string | null = null;
+let generation = 0;
+let packagesInFlight: Promise<void> | null = null;
+let purchaseInFlight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function setState(next: LifeShopState) {
+  state = next;
+  listeners.forEach((listener) => listener());
+}
+
+function setPurchase(purchase: PurchaseState) {
+  setState({ ...state, purchase });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Another account, or no live session: drop the packages and the intent. */
+function syncWithSession() {
+  const next = currentSession()?.backend?.usuario.id ?? null;
+  if (next === accountId) return;
+  accountId = next;
+  generation += 1;
+  packagesInFlight = null;
+  purchaseInFlight = null;
+  setState(initial);
+}
+
+subscribeSession(syncWithSession);
+
+function asError(error: unknown) {
+  return error instanceof EconomyError ? error : new EconomyError('UNEXPECTED_RESPONSE');
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export function getLifeShopState(): LifeShopState {
+  return state;
+}
+
+export function useLifeShop(): LifeShopState {
+  return useSyncExternalStore(subscribe, getLifeShopState, getLifeShopState);
+}
+
+/** The open intent, if any: a new purchase must wait until it is resolved. */
+export function openIntent(purchase: PurchaseState = state.purchase): PurchaseIntent | null {
+  return purchase.status === 'submitting' ||
+    purchase.status === 'uncertain' ||
+    purchase.status === 'waiting'
+    ? purchase.intent
+    : null;
+}
+
+/** Loads the packages. The economy in the answer updates the shared one. */
+export function loadLifePackages(): Promise<void> {
+  syncWithSession();
+  const backend = currentSession()?.backend;
+  if (!backend) return Promise.resolve();
+  if (packagesInFlight) return packagesInFlight;
+  const started = generation;
+  const owner = backend.usuario.id;
+  setState({ ...state, packages: { ...state.packages, status: 'loading' } });
+  const request = getLifePackages(backend.accessToken)
+    .then(({ paquetes, economia }) => {
+      if (started !== generation) return;
+      setState({ ...state, packages: { status: 'ready', packages: paquetes, error: null } });
+      applyServerEconomy(economia, owner);
+    })
+    .catch((error: unknown) => {
+      if (started !== generation) return;
+      setState({
+        ...state,
+        packages: { ...state.packages, status: 'error', error: asError(error) },
+      });
+    })
+    .finally(() => {
+      if (started === generation) packagesInFlight = null;
+    });
+  packagesInFlight = request;
+  return request;
+}
+
+async function attempt(intent: PurchaseIntent, started: number): Promise<void> {
+  for (let retry = 0; ; retry++) {
+    const backend = currentSession()?.backend;
+    if (started !== generation) return;
+    if (!backend) {
+      setPurchase({
+        status: 'waiting',
+        intent,
+        error: new EconomyError('AUTHENTICATION_REQUIRED'),
+      });
+      return;
+    }
+    const previous = state.purchase.status === 'submitting' ? state.purchase.error : null;
+    setPurchase({ status: 'submitting', intent, error: previous });
+    try {
+      const { receipt, replayed } = await purchaseLives(
+        backend.accessToken,
+        intent.packageId,
+        intent.key,
+      );
+      if (started !== generation) return;
+      setPurchase({ status: 'confirmed', receipt, replayed });
+      applyServerEconomy(receipt.economia, intent.accountId);
+      void loadLifePackages();
+      return;
+    } catch (caught) {
+      if (started !== generation) return;
+      const error = asError(caught);
+      const failure = classifyPurchaseFailure(error);
+      if (failure === 'rejected') {
+        setPurchase({ status: 'rejected', packageId: intent.packageId, error });
+        // The server state is the truth: show it instead of guessing.
+        void refreshEconomy({ force: true });
+        void loadLifePackages();
+        return;
+      }
+      if (failure === 'waiting' || retry >= retryDelaysMs.length) {
+        setPurchase({ status: failure, intent, error });
+        return;
+      }
+      setPurchase({ status: 'submitting', intent, error });
+      await wait(
+        error.retryAfterSeconds !== undefined
+          ? error.retryAfterSeconds * 1000
+          : retryDelaysMs[retry],
+      );
+    }
+  }
+}
+
+function submit(intent: PurchaseIntent): Promise<void> {
+  if (purchaseInFlight) return purchaseInFlight;
+  const started = generation;
+  const request = attempt(intent, started).finally(() => {
+    if (started === generation) purchaseInFlight = null;
+  });
+  purchaseInFlight = request;
+  return request;
+}
+
+/**
+ * Buys a package. A double tap joins the request in flight. While an earlier
+ * intent is unresolved, it is resumed with its own key and package instead of
+ * starting another purchase.
+ */
+export function buyLives(packageId: LifePackageId): Promise<void> {
+  syncWithSession();
+  const owner = currentSession()?.backend?.usuario.id;
+  if (!owner) return Promise.resolve();
+  const open = openIntent();
+  const intent = open ?? { key: randomUUID(), packageId, accountId: owner };
+  return submit(intent);
+}
+
+/** Retries the open intent with its key (button, reconnection, coming back to the shop). */
+export function resumePurchase(): Promise<void> {
+  syncWithSession();
+  const open = openIntent();
+  return open ? submit(open) : Promise.resolve();
+}
+
+/** Closes a confirmed or rejected result. An open intent is kept. */
+export function dismissPurchaseResult() {
+  if (state.purchase.status === 'confirmed' || state.purchase.status === 'rejected') {
+    setPurchase({ status: 'idle' });
+  }
+}
+
+/** Only for tests. */
+export function resetLifeShopForTests(options: { retryDelaysMs?: number[] } = {}) {
+  retryDelaysMs = options.retryDelaysMs ?? [1000, 3000];
+  accountId = null;
+  generation += 1;
+  packagesInFlight = null;
+  purchaseInFlight = null;
+  setState(initial);
+  syncWithSession();
+}
