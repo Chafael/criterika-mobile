@@ -61,7 +61,7 @@ export function retainRegistrationKey(error: unknown) {
 
 export const createRegistrationKey = randomUUID;
 
-function apiRoot() {
+export function apiRoot() {
   try {
     return resolveApiRoot(process.env.EXPO_PUBLIC_API_URL, __DEV__);
   } catch {
@@ -76,7 +76,10 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-async function request(path: string, write?: { key: string; data?: unknown }): Promise<unknown> {
+export async function authRequest(
+  path: string,
+  write?: { key: string; data?: unknown; token?: string },
+): Promise<unknown> {
   if (!registrationEnabled) throw new RegistrationError('API_NOT_CONFIGURED');
 
   const controller = new AbortController();
@@ -87,11 +90,12 @@ async function request(path: string, write?: { key: string; data?: unknown }): P
       headers: {
         Accept: 'application/json, application/problem+json',
         ...(write ? { 'Content-Type': 'application/json', 'Idempotency-Key': write.key } : {}),
+        ...(write?.token ? { Authorization: `Bearer ${write.token}` } : {}),
       },
       body: write?.data === undefined ? undefined : JSON.stringify(write.data),
       signal: controller.signal,
     });
-    const value: unknown = await response.json().catch(() => null);
+    const value: unknown = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok) {
       const problem = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
       const code = typeof problem.code === 'string' ? problem.code : 'SERVER_UNAVAILABLE';
@@ -110,6 +114,8 @@ async function request(path: string, write?: { key: string; data?: unknown }): P
     clearTimeout(timeout);
   }
 }
+
+const request = authRequest;
 
 function document(value: unknown): RegistrationDocument {
   const { id, version, contenidoMarkdown, finalidades } = object(value);
@@ -187,12 +193,16 @@ export async function verifyRegistration(
   codigo: string,
   key: string,
 ): Promise<RegistrationSession> {
-  const result = object(
+  return parsePlayerSession(
     await request(`/auth/registrations/${encodeURIComponent(id)}/verify`, {
       key,
       data: { codigo },
     }),
   );
+}
+
+export function parsePlayerSession(value: unknown): RegistrationSession {
+  const result = object(value);
   const { accessToken, refreshToken, accessExpiresIn, sessionExpiresAt, sessionId, tokenType } =
     result;
   const { id: accountId, nombre, correo } = object(result.usuario);
@@ -202,7 +212,10 @@ export async function verifyRegistration(
     typeof refreshToken !== 'string' ||
     !refreshToken ||
     typeof accessExpiresIn !== 'number' ||
+    !Number.isFinite(accessExpiresIn) ||
+    accessExpiresIn <= 0 ||
     typeof sessionExpiresAt !== 'string' ||
+    !Number.isFinite(Date.parse(sessionExpiresAt)) ||
     typeof sessionId !== 'string' ||
     tokenType !== 'Bearer' ||
     typeof accountId !== 'string' ||
