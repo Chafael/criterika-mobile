@@ -60,6 +60,16 @@ function setSession(next: Session | null) {
   listeners.forEach((listener) => listener());
 }
 
+/** Notifies every sign in, sign out and account change. */
+export function subscribeSession(listener: () => void) {
+  return subscribe(listener);
+}
+
+/** Current session outside React. */
+export function currentSession(): Session | null {
+  return session;
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -189,4 +199,10 @@ export function resetSessionForTests() {
   pending = null;
   resetEmail = null;
   setSession(null);
+}
+
+/** Starts a session directly. Only for tests. */
+export function startSessionForTests(next: Session) {
+  pending = null;
+  setSession(next);
 }
