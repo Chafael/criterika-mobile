@@ -158,6 +158,37 @@ describe('Concurrencia del perfil', () => {
 
       expect(patch).toHaveBeenCalledTimes(2);
     });
+
+    it('un Retry-After largo no deja el editor en "Guardando": pasa a incierto con espera', async () => {
+      jest.useFakeTimers({ now: 1_000_000 });
+      resetProfileForTests({ retryDelaysMs: [1000, 3000] });
+      startSessionForTests(liveSession('ana'));
+      await editing();
+      patch
+        .mockRejectedValueOnce(new ProfileError('SERVICE_UNAVAILABLE', 503, 600))
+        .mockResolvedValueOnce(saved(4, {}, true));
+
+      const pending = saveProfile();
+      await flush();
+      await pending;
+
+      expect(patch).toHaveBeenCalledTimes(1);
+      expect(live().save).toMatchObject({
+        status: 'uncertain',
+        intent: { key: 'key-1', retryAt: 1_000_000 + 600_000 },
+      });
+
+      await resumeSave();
+      expect(patch).toHaveBeenCalledTimes(1);
+
+      jest.setSystemTime(1_000_000 + 600_000);
+      await resumeSave();
+      expect(sent()).toEqual([
+        ['key-1', { nombre: 'Anaí' }, '"v3"'],
+        ['key-1', { nombre: 'Anaí' }, '"v3"'],
+      ]);
+      expect(live().save).toMatchObject({ status: 'saved', replayed: true });
+    });
   });
 
   describe('Retry-After 429', () => {

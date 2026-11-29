@@ -92,6 +92,8 @@ const emptyLive: LiveProfile = {
 
 /** Automatic retries of an uncertain result before asking the player to retry. */
 let retryDelaysMs = [1000, 3000];
+/** Longest Retry-After waited automatically while the editor shows "Guardando". */
+const MAX_AUTOMATIC_WAIT_MS = 5000;
 
 let state: ProfileState = { mode: 'demo' };
 /** Account and session the state belongs to. */
@@ -333,19 +335,22 @@ async function attempt(intent: SaveIntent, started: number): Promise<void> {
       if (started !== generation) return;
       const error = toError(caught);
       switch (classifySaveFailure(error)) {
-        case 'uncertain':
-          if (retry >= retryDelaysMs.length) {
+        case 'uncertain': {
+          const delay =
+            error.retryAfterSeconds !== undefined
+              ? error.retryAfterSeconds * 1000
+              : retryDelaysMs[retry];
+          // A long Retry-After is not waited with the editor locked on "Guardando":
+          // the intent shows its countdown and is resumed with the same key later.
+          if (retry >= retryDelaysMs.length || delay > MAX_AUTOMATIC_WAIT_MS) {
             setSave({ status: 'uncertain', intent: withRetryAt(intent, error), error });
             return;
           }
           setSave({ status: 'saving', intent, error });
-          await wait(
-            error.retryAfterSeconds !== undefined
-              ? error.retryAfterSeconds * 1000
-              : retryDelaysMs[retry],
-          );
+          await wait(delay);
           retry += 1;
           continue;
+        }
         case 'waiting':
           setSave({ status: 'waiting', intent: withRetryAt(intent, error), error });
           return;
