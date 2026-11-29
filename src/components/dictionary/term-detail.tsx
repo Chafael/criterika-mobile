@@ -17,12 +17,14 @@ import { dictionaryPalette } from './palette';
 
 type TermDetailProps = {
   detail: Exclude<DictionaryDetail, { status: 'closed' }>;
+  /** Seconds the store still refuses requests after a 429. */
+  retryWait: number | undefined;
   onBack: () => void;
   onRetry: (id: string) => void;
 };
 
 /** Detail of an unlocked term (Figma 35:927), read again from the server. */
-export function TermDetail({ detail, onBack, onRetry }: TermDetailProps) {
+export function TermDetail({ detail, retryWait, onBack, onRetry }: TermDetailProps) {
   const colors = useColors();
   const palette = dictionaryPalette(colors);
 
@@ -42,7 +44,7 @@ export function TermDetail({ detail, onBack, onRetry }: TermDetailProps) {
       ) : (
         <ErrorState
           message={dictionaryErrorMessage(detail.error)}
-          retryAfterSeconds={detail.error.retryAfterSeconds}
+          retryAfterSeconds={retryWait}
           cause={detail.error}
           onRetry={() => onRetry(detail.id)}
         />

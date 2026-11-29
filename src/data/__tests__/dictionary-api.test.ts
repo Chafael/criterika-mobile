@@ -283,6 +283,10 @@ describe('Cliente del diccionario', () => {
       expect(safeSourceUrl(url)).toBe(url);
     });
 
+    it('devuelve la URL normalizada, no el texto con espacios', () => {
+      expect(safeSourceUrl('  https://fuente.example.test/a ')).toBe('https://fuente.example.test/a');
+    });
+
     it.each([
       null,
       '',

@@ -10,6 +10,7 @@ import {
   openTerm,
   restartDictionary,
   retryDictionary,
+  retryWaitSeconds,
   setDraftFilters,
   type LiveDictionary,
 } from '@/data/dictionary-store';
@@ -23,13 +24,22 @@ import { TermRow } from './term-row';
 type DictionaryListProps = { state: LiveDictionary };
 
 /** Retry button for a failure; an invalid cursor restarts from the first page instead. */
-function Failure({ error, onRetry }: { error: DictionaryError; onRetry: () => void }) {
+function Failure({
+  error,
+  wait,
+  onRetry,
+}: {
+  error: DictionaryError;
+  /** Seconds the store still refuses requests after a 429. */
+  wait: number | undefined;
+  onRetry: () => void;
+}) {
   const invalidCursor = error.code === 'INVALID_CURSOR';
   return (
     <ErrorState
       message={dictionaryErrorMessage(error)}
       retryLabel={invalidCursor ? 'Volver a cargar desde el inicio' : 'Reintentar'}
-      retryAfterSeconds={error.retryAfterSeconds}
+      retryAfterSeconds={wait}
       cause={error}
       onRetry={invalidCursor ? () => void restartDictionary() : onRetry}
     />
@@ -41,12 +51,13 @@ export function DictionaryList({ state }: DictionaryListProps) {
   const colors = useColors();
   const filtered = Boolean(state.applied.q || state.applied.categoria);
   const showItems = state.status === 'ready';
+  const wait = retryWaitSeconds(state);
 
   const status = () => {
     if (state.status === 'idle' || state.status === 'loading')
       return <LoadingState label="Cargando términos" />;
     if (state.status === 'error' && state.error)
-      return <Failure error={state.error} onRetry={() => void retryDictionary()} />;
+      return <Failure error={state.error} wait={wait} onRetry={() => void retryDictionary()} />;
     if (state.items.length > 0) return null;
     return filtered ? (
       <EmptyState message="No hay términos desbloqueados que coincidan con tu búsqueda. Revisa el nombre o la categoría exacta." />
@@ -59,7 +70,7 @@ export function DictionaryList({ state }: DictionaryListProps) {
     if (!showItems) return null;
     if (state.more === 'loading') return <LoadingState label="Cargando más términos" />;
     if (state.more === 'error' && state.moreError)
-      return <Failure error={state.moreError} onRetry={() => void retryDictionary()} />;
+      return <Failure error={state.moreError} wait={wait} onRetry={() => void retryDictionary()} />;
     if (state.nextCursor)
       return <PrimaryButton label="Cargar más" height={44} onPress={() => void loadMoreTerms()} />;
     return <Aside />;

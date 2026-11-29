@@ -243,8 +243,14 @@ export function retryDictionary(): Promise<void> {
 
 /** Starts the applied query again from the first page, without any cursor. */
 export function restartDictionary(): Promise<void> {
-  if (state.mode !== 'live') return Promise.resolve();
+  if (state.mode !== 'live' || state.status === 'loading') return Promise.resolve();
   return loadFirstPage(state.applied);
+}
+
+/** Seconds left before a request may start after a 429, for the disabled retry button. */
+export function retryWaitSeconds(current: LiveDictionary, now = Date.now()): number | undefined {
+  if (current.retryAt === null || now >= current.retryAt) return undefined;
+  return Math.ceil((current.retryAt - now) / 1000);
 }
 
 /** Shows the detail of a term, read again from the server. */

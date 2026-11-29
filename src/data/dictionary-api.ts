@@ -199,7 +199,7 @@ export function safeSourceUrl(value: string | null): string | null {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   if (!url.hostname || url.username || url.password) return null;
-  return value;
+  return url.href;
 }
 
 /** Message for the player. Never exposes server details. */

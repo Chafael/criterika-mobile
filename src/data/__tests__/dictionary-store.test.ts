@@ -340,6 +340,20 @@ describe('Estado del diccionario', () => {
       expect(live().moreError).toBeNull();
     });
 
+    it('un doble toque en reiniciar hace una sola solicitud', async () => {
+      list.mockResolvedValueOnce(samplePage([sampleTerm(1)]));
+      await ensureDictionaryLoaded();
+      const page = deferred<DictionaryPage>();
+      list.mockReturnValueOnce(page.promise);
+
+      void restartDictionary();
+      void restartDictionary();
+
+      expect(list).toHaveBeenCalledTimes(2);
+      page.resolve(samplePage([]));
+      await flush();
+    });
+
     it('un 429 bloquea nuevas solicitudes hasta que pasa Retry-After', async () => {
       jest.useFakeTimers({ now: 1_000_000 });
       list.mockRejectedValueOnce(new DictionaryError('RATE_LIMITED', 429, 30));

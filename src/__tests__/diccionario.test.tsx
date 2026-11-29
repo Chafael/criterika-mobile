@@ -187,6 +187,21 @@ describe('Diccionario', () => {
       expect(screen.getByRole('button', { name: 'Reintentar' })).toBeEnabled();
     });
 
+    it('un 429 sin Retry-After también bloquea el botón mientras el estado espera', async () => {
+      jest.useFakeTimers();
+      list.mockRejectedValueOnce(new DictionaryError('RATE_LIMITED', 429));
+      await show();
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toBeDisabled();
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toBeEnabled();
+    });
+
     it('un 401 sin recuperación pide iniciar sesión otra vez y no muestra términos', async () => {
       list.mockRejectedValue(new DictionaryError('AUTHENTICATION_REQUIRED', 401));
       await show();

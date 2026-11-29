@@ -9,6 +9,7 @@ import {
   closeTerm,
   ensureDictionaryLoaded,
   openTerm,
+  retryWaitSeconds,
   useDictionary,
 } from '@/data/dictionary-store';
 import { spacing, useColors } from '@/theme';
@@ -53,6 +54,7 @@ export default function Diccionario() {
       {state.detail.status !== 'closed' && (
         <TermDetail
           detail={state.detail}
+          retryWait={retryWaitSeconds(state)}
           onBack={closeTerm}
           onRetry={(id) => void openTerm(id)}
         />
