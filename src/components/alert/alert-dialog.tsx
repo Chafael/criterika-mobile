@@ -8,6 +8,7 @@ type AlertDialogProps = AlertContent & {
   visible: boolean;
   primaryLabel: string;
   onPrimary: () => void;
+  primaryDisabled?: boolean;
   secondaryLabel?: string;
   onSecondary?: () => void;
   /** Android back button. Defaults to the secondary action, then the primary one. */

@@ -186,4 +186,24 @@ describe('Origen compartido de economía', () => {
     expect(economyOf).toHaveBeenLastCalledWith('token-beto');
     expect(getEconomyState()).toMatchObject({ status: 'ready', economy: { gemas: 450 } });
   });
+
+  it('A → B → A descarta la respuesta y el error que pidió la primera sesión de A', async () => {
+    startSessionForTests(liveSession('ana'));
+    const answer = deferred<typeof economy>();
+    const failing = deferred<typeof economy>();
+    economyOf.mockReturnValueOnce(answer.promise);
+    const first = refreshEconomy();
+    startSessionForTests(liveSession('beto'));
+    startSessionForTests(liveSession('ana'));
+    economyOf.mockReturnValueOnce(failing.promise);
+    const second = refreshEconomy();
+
+    answer.resolve({ ...economy, gemas: 999 });
+    await first;
+    expect(getEconomyState()).toMatchObject({ status: 'loading', economy: null });
+
+    failing.resolve({ ...economy, gemas: 500 });
+    await second;
+    expect(getEconomyState()).toMatchObject({ status: 'ready', economy: { gemas: 500 } });
+  });
 });

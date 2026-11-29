@@ -59,6 +59,28 @@ El perfil, los contadores del encabezado (camino y tienda) y **Movimientos de ge
 
 Sin `EXPO_PUBLIC_API_URL` la app sigue en modo demostración. El encabezado muestra **Demo** y el perfil y los movimientos lo avisan. Con sesión real, un error de red o del servidor se muestra con **Reintentar** y nunca se sustituye por datos de demostración.
 
+## Probar la tienda de vidas con el backend local
+
+La tienda usa `GET /api/v1/shop/life-packages`, `POST /api/v1/me/life-purchases` y `GET /api/v1/me/life-purchases/{purchaseId}`. Esas rutas ya están en `develop` del backend (PR #81).
+
+1. En el backend, usa `develop` actualizado. Prepara una base PostgreSQL local y desechable y su `.env.test.local`, como explica `docs/development/economia-jugador.md` en la sección **Tienda de vidas**. La cuenta de prueba necesita correo confirmado, documentos legales aceptados y gemas suficientes. Arranca con `npm run start:dev` cargando ese entorno.
+2. En la app, usa `.env.local` con `EXPO_PUBLIC_API_URL=http://localhost:3000`. Con un celular Android por USB, ejecuta `adb reverse tcp:3000 tcp:3000` y luego `npx expo start --android`.
+3. Abre una sesión real:
+   - con el registro (sección anterior);
+   - o, solo en desarrollo, obtén un access token fuera de la app con `POST /api/v1/auth/sessions` y pégalo en el campo **Solo desarrollo** de Inicio de sesión. El token vive solo en memoria; **Cerrar sesión de desarrollo** está en Perfil. Esa utilidad no existe en builds de producción.
+4. En **Tienda**, revisa:
+   - los paquetes, con su disponibilidad y el motivo de bloqueo que manda el servidor;
+   - la confirmación de la compra;
+   - el saldo y las vidas que devuelve el recibo.
+
+   Para ver los errores, prepara el estado en la base: saldo bajo (`INSUFFICIENT_GEMS`), vidas cerca del máximo (`LIFE_CAP_EXCEEDED`), una sanción (`ACCOUNT_RESTRICTED`) o una aceptación pendiente (`ACCEPTANCE_REQUIRED`).
+
+5. Para el resultado incierto, detén el backend justo después de confirmar y vuelve a levantarlo. La tienda muestra **Confirmando tu compra** y reintenta con la misma `Idempotency-Key`. El servidor responde el recibo original (`Idempotency-Replayed: true`) sin cobrar otra vez.
+
+Si el servidor responde con `Retry-After` (429, o `REQUEST_IN_PROGRESS` y 503 cuando se acaban los reintentos automáticos), la tienda no reenvía la compra antes de ese plazo. El botón queda deshabilitado y muestra los segundos que faltan.
+
+La intención de compra (clave, paquete, cuenta y hora del próximo intento, sin tokens) vive solo en memoria. `expo-secure-store` guarda únicamente el token de renovación de la sesión en iOS y Android; la intención no se escribe ahí ni en ningún otro almacenamiento. Si cierras la app antes de resolver una compra incierta, la clave se pierde. Al volver a entrar, el saldo y los movimientos de gemas muestran si la compra se registró. Al cerrar sesión o cambiar de cuenta, la intención también se descarta.
+
 ## Get a fresh project
 
 When you're ready, run:

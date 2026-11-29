@@ -175,9 +175,9 @@ describe('Nivel de prueba', () => {
     expect(screen.getByText(/Recuperas una vida en/)).toBeOnTheScreen();
     await press('Comprar vidas');
     expect(screen).toHavePathname('/tienda');
-    await press('Comprar 3 vidas · 150 gemas');
-    await press('Confirmar compra');
-    expect(screen.getByText('Vidas disponibles en tu camino.')).toBeOnTheScreen();
+    await press('Seleccionar 3 vidas por 150 gemas');
+    await press('Comprar por 150 gemas');
+    expect(screen.getByText('Vidas de demostración disponibles en tu camino.')).toBeOnTheScreen();
     expect(getDemoProgress('')).toMatchObject({ lives: 3, gems: 300 });
   });
 
