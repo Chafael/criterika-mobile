@@ -30,6 +30,7 @@ import { radii, spacing, typography, useColors } from '@/theme';
 import { profilePalette } from './palette';
 import { fullName, nameIssueMessage, saveMessage } from './profile-messages';
 import { ProfileNameField } from './profile-name-field';
+import { SignOutButton } from './sign-out-button';
 
 type Action = { label: string; onPress: () => void; disabled: boolean };
 
@@ -57,6 +58,10 @@ export function ProfileEditor({ state }: { state: LiveProfile }) {
   // Same comparison as the save: against the version the draft was written on.
   const hasChanges = state.base !== null && profileChanges(state.base.profile, draft) !== null;
   const message = saveMessage(save, reconciling);
+  // A 401 the renewal could not fix keeps the intent open, so Volver and
+  // Cancelar stay locked. Signing out is the explicit way out: it uses the
+  // existing flow and the store drops this session's intent and late answers.
+  const authPending = save.status === 'waiting' && save.error.code === 'AUTHENTICATION_REQUIRED';
 
   // Android back closes the editor like "Cancelar", but never while a save is
   // open. Only while the tab is focused: other tabs keep their own back.
@@ -187,6 +192,7 @@ export function ProfileEditor({ state }: { state: LiveProfile }) {
         style={[styles.cancel, locked && styles.dim]}>
         <Text style={[typography.textButton, { color: colors.textSecondary }]}>Cancelar</Text>
       </Pressable>
+      {authPending ? <SignOutButton /> : null}
     </ScrollView>
   );
 }
