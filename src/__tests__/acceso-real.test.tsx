@@ -2,7 +2,9 @@ import { fireEvent, render, renderHook, screen } from '@testing-library/react-na
 
 import InicioSesion from '@/app/(auth)/inicio-sesion';
 import { clearPlayerSession } from '@/data/player-auth';
+import { getEconomyState, refreshEconomy, resetEconomyForTests } from '@/data/economy-store';
 import { resetSessionForTests, restoreSession, signOut, useSession } from '@/data/session';
+import { sampleEconomy, sampleProgress } from '@/test-utils/economy';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), dismissTo: jest.fn() },
@@ -45,6 +47,7 @@ describe('Inicio de sesión real', () => {
   beforeEach(async () => {
     resetSessionForTests();
     await clearPlayerSession();
+    resetEconomyForTests();
     jest.clearAllMocks();
   });
   afterEach(() => jest.restoreAllMocks());
@@ -99,5 +102,33 @@ describe('Inicio de sesión real', () => {
     const first = fetcher.mock.calls[0][1]!.headers as Record<string, string>;
     const second = fetcher.mock.calls[1][1]!.headers as Record<string, string>;
     expect(second['Idempotency-Key']).toBe(first['Idempotency-Key']);
+  });
+
+  it('conecta la sesión del jugador con los datos de economía y los limpia al salir', async () => {
+    const fetcher = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(response(200, backend))
+      .mockResolvedValueOnce(response(200, sampleEconomy))
+      .mockResolvedValueOnce(response(200, sampleProgress))
+      .mockResolvedValueOnce(
+        response(200, { ...backend, accessToken: 'access-2', refreshToken: 'refresh-2' }),
+      )
+      .mockResolvedValueOnce(response(204, null));
+    await render(<InicioSesion />);
+    await fireEvent.changeText(screen.getByLabelText('Correo electrónico'), 'ada@example.test');
+    await fireEvent.changeText(screen.getByLabelText('Contraseña'), 'UnaContraseñaSegura');
+    await fireEvent.press(screen.getByRole('button', { name: 'Iniciar sesión' }));
+    await refreshEconomy();
+    expect(getEconomyState()).toMatchObject({
+      mode: 'live',
+      status: 'ready',
+      economy: sampleEconomy,
+      progress: sampleProgress,
+    });
+    for (const [, init] of fetcher.mock.calls.slice(1, 3)) {
+      expect((init!.headers as Record<string, string>).Authorization).toBe('Bearer access-1');
+    }
+    await signOut();
+    expect(getEconomyState()).toEqual({ mode: 'demo' });
   });
 });

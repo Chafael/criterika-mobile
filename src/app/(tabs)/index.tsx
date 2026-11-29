@@ -8,6 +8,7 @@ import { LevelPreviewSheet } from '@/components/level-path/level-preview-sheet';
 import { NextUnitCard } from '@/components/level-path/next-unit-card';
 import { UnitCard } from '@/components/level-path/unit-card';
 import { getUnitProgress, toClosingLevel, useLevelPath, type Level } from '@/data/level-path';
+import { useRefreshEconomyOnFocus } from '@/hooks/use-economy';
 import { spacing, useColors } from '@/theme';
 
 /** "06. Camino de niveles" (Figma 1:388) with its level preview (26:78). */
@@ -16,6 +17,8 @@ export default function Niveles() {
   const path = useLevelPath();
   const progress = getUnitProgress(path);
   const [selected, setSelected] = useState<Level | null>(null);
+  // Keeps the header counters current with the server when coming back here.
+  useRefreshEconomyOnFocus();
   const preview = selected
     ? (path.previews.find((item) => item.levelId === selected.id) ?? null)
     : null;

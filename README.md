@@ -35,7 +35,29 @@ You can start developing by editing the files inside the **src/app** directory. 
 - La renovación usa una intención persistida antes de enviar el token y recupera la respuesta con la misma clave si se pierde la comunicación. Si se agotó la ventana segura de recuperación, se solicita iniciar sesión de nuevo. Cerrar sesión desde Perfil renueva primero el acceso y solicita la revocación al servidor.
 - La recuperación solicita el correo a la API y muestra una respuesta genérica. En Nueva contraseña se puede pegar el código o el enlace completo recibido por correo. El restablecimiento conserva la clave de intención ante errores de red. Al dejar vacía la URL se mantienen las cuentas y la recuperación de demostración. La apertura automática desde el enlace y el envío real requieren configurar y verificar el entorno de correo.
 - La conexión del juego requiere que el backend exponga el camino, la vista previa, el inicio y la consulta de intentos, la ejecución actual, las respuestas, el heartbeat, el abandono y la economía. Estas operaciones están descritas en el contrato OpenAPI. El frontend mantiene el flujo de demostración mientras se publican las rutas. [Contrato de juego](https://github.com/jacalvoag/criterika-backend/blob/develop/docs/openapi/criterika_openapi_v1.yaml)
-- El camino, los niveles, la tienda y la colección están identificados como demostración. Con una cuenta real, el encabezado indica que el saldo no está disponible hasta que se conecten las consultas de economía; los valores locales de prueba no se presentan como saldo del servidor.
+- El camino, los niveles y la colección están identificados como demostración. Las compras de vidas son de prueba en el modo de demostración y están deshabilitadas para cuentas reales mientras se conecta la compra al servidor.
+
+## Probar economía, progreso y movimientos con el backend local
+
+El perfil, los contadores del encabezado (camino y tienda) y **Movimientos de gemas** leen `GET /api/v1/me/economy`, `/me/progress` y `/me/gem-movements` con el access token de la sesión real del jugador.
+
+1. Levanta el backend en `http://localhost:3000` con su base y la configuración del registro, incluido un `SMTP_URL` real con TLS para recibir el código (consulta `docs/development/economia-jugador.md` y `docs/development/operacion-registro.md` en el backend). Ejecuta `npm run registration:mail -- 20` en el backend para enviar los códigos pendientes.
+2. Crea `.env.local` con:
+
+   ```bash
+   EXPO_PUBLIC_API_URL=http://localhost:3000
+   ```
+
+   La app solo acepta HTTP en desarrollo y en `localhost`; cualquier otro origen exige HTTPS.
+
+3. Abre la app de una de estas dos formas:
+   - **Celular por USB (Android):** conecta el equipo con depuración USB, ejecuta `adb reverse tcp:3000 tcp:3000` y luego `npx expo start`. Así `localhost:3000` del celular llega al backend del equipo.
+   - **Expo web:** `npx expo start --web`. El navegador manda `Authorization`, así que el backend debe permitir CORS para el origen de Expo (por ejemplo `http://localhost:8081`). El backend todavía no lo habilita; sin eso, el navegador bloquea las consultas y la app muestra el error con reintento.
+
+4. Crea una cuenta en la app, escribe el código que llega al correo y entra.
+5. Revisa **Perfil**: XP, gemas, racha, vidas con reserva y próxima regeneración, niveles, unidades y colección. Toca **Movimientos de gemas** para ver la lista y cargar más páginas.
+
+Sin `EXPO_PUBLIC_API_URL` la app sigue en modo demostración. El encabezado muestra **Demo** y el perfil y los movimientos lo avisan. Con sesión real, un error de red o del servidor se muestra con **Reintentar** y nunca se sustituye por datos de demostración.
 
 ## Get a fresh project
 

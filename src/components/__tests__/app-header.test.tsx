@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react-native';
 import { AppHeader } from '@/components/app-header';
 
 describe('AppHeader', () => {
-  const stats = { lives: 3, gems: 450, streakDays: 7 };
+  const stats = { lives: 3, gems: 450, streakDays: 7, demo: false };
 
   it('muestra las vidas, las gemas y la racha del jugador', async () => {
     await render(<AppHeader stats={stats} />);
@@ -19,11 +19,18 @@ describe('AppHeader', () => {
     expect(screen.getByRole('image', { name: 'Criterika' })).toBeOnTheScreen();
   });
 
-  it('no presenta saldos de ejemplo mientras los datos reales no están disponibles', async () => {
-    await render(<AppHeader stats={null} />);
-    expect(
-      screen.getByLabelText('Saldo y progreso del servidor pendientes de cargar'),
-    ).toBeOnTheScreen();
-    expect(screen.queryByLabelText('450 gemas')).toBeNull();
+  it('en modo demo lo marca en los contadores', async () => {
+    await render(<AppHeader stats={{ ...stats, demo: true }} />);
+
+    expect(screen.getByLabelText('Datos de demostración')).toHaveTextContent('Demo');
+  });
+
+  it('sin datos del servidor muestra un guion, no un número inventado', async () => {
+    await render(<AppHeader stats={{ lives: null, gems: null, streakDays: null, demo: false }} />);
+
+    expect(screen.getByLabelText('Vidas no disponibles')).toHaveTextContent('—');
+    expect(screen.getByLabelText('Gemas no disponibles')).toHaveTextContent('—');
+    expect(screen.getByLabelText('Racha no disponible')).toHaveTextContent('—');
+    expect(screen.queryByLabelText('Datos de demostración')).toBeNull();
   });
 });

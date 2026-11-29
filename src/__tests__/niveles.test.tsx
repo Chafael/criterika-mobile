@@ -2,6 +2,12 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 
 import Niveles from '@/app/(tabs)/index';
 
+// The screen is rendered outside the navigator; the focus refresh is covered elsewhere.
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useFocusEffect: jest.fn(),
+}));
+
 describe('Pantalla Niveles', () => {
   it('muestra la unidad actual, sus niveles, el cierre y la próxima unidad', async () => {
     await render(<Niveles />);
