@@ -8,13 +8,16 @@ import { AuthButton } from '@/components/auth/auth-button';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { TextField } from '@/components/auth/text-field';
+import { passwordRecoveryAlert } from '@/components/auth/password-recovery-alert';
 import { isValidEmail } from '@/data/access-rules';
 import {
   createRegistrationKey,
   registrationEnabled,
+  RegistrationError,
   retainRegistrationKey,
 } from '@/data/registration-api';
 import { requestPasswordReset } from '@/data/session';
+import { useRetryAfter } from '@/hooks/use-retry-after';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
 
@@ -36,9 +39,10 @@ export default function RecuperarContrasena() {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const requestKey = useRef<string | undefined>(undefined);
+  const retry = useRetryAfter();
 
   const send = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || retry.isWaiting()) return;
     if (!isValidEmail(email)) {
       setBanner(invalidEmailAlert);
       return;
@@ -54,11 +58,8 @@ export default function RecuperarContrasena() {
       else router.push('/nueva-contrasena');
     } catch (error) {
       if (!retainRegistrationKey(error)) requestKey.current = undefined;
-      setBanner({
-        tone: 'danger',
-        title: 'No se pudo enviar la solicitud',
-        message: 'Comprueba tu conexión e inténtalo de nuevo.',
-      });
+      if (error instanceof RegistrationError) retry.wait(error.retryAfterSeconds);
+      setBanner(passwordRecoveryAlert(error, 'request'));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -144,12 +145,18 @@ export default function RecuperarContrasena() {
             </Text>
           </TextField>
           <AuthButton
-            label={busy ? 'Enviando…' : 'Enviar enlace'}
+            label={
+              busy
+                ? 'Enviando…'
+                : retry.seconds > 0
+                  ? `Reintentar en ${retry.seconds} s`
+                  : 'Enviar enlace'
+            }
             size="large"
             height={48}
             icon={{ Icon: icons.send, width: 15.833, height: 13.333 }}
             onPress={send}
-            disabled={busy}
+            disabled={busy || retry.seconds > 0}
             style={styles.submit}
           />
           {registrationEnabled && sent && (

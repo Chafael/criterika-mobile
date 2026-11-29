@@ -8,6 +8,7 @@ import { AuthButton } from '@/components/auth/auth-button';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { PasswordRequirements } from '@/components/auth/password-requirements';
+import { passwordRecoveryAlert } from '@/components/auth/password-recovery-alert';
 import { TextField, type TextFieldProps } from '@/components/auth/text-field';
 import {
   isStrongPassword,
@@ -21,6 +22,7 @@ import {
   retainRegistrationKey,
 } from '@/data/registration-api';
 import { resetPassword } from '@/data/session';
+import { useRetryAfter } from '@/hooks/use-retry-after';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
 
@@ -60,6 +62,7 @@ export default function NuevaContrasena() {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const resetKey = useRef<string | undefined>(undefined);
+  const retry = useRetryAfter();
   const requirements = registrationEnabled
     ? [registrationPasswordRequirement, ...passwordRequirements.slice(1)]
     : passwordRequirements;
@@ -67,7 +70,7 @@ export default function NuevaContrasena() {
   const goToSignIn = () => router.dismissTo('/inicio-sesion');
 
   const save = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || retry.isWaiting()) return;
     if (
       !isStrongPassword(password) ||
       (registrationEnabled && !registrationPasswordRequirement.isMet(password))
@@ -112,14 +115,8 @@ export default function NuevaContrasena() {
       goToSignIn();
     } catch (error) {
       if (!retainRegistrationKey(error)) resetKey.current = undefined;
-      const invalid = error instanceof RegistrationError && error.code === 'CODE_INVALID';
-      setBanner({
-        tone: 'danger',
-        title: invalid ? 'El código no es válido o venció' : 'No se pudo guardar la contraseña',
-        message: invalid
-          ? 'Solicita un nuevo código de recuperación.'
-          : 'Comprueba tu conexión e inténtalo de nuevo.',
-      });
+      if (error instanceof RegistrationError) retry.wait(error.retryAfterSeconds);
+      setBanner(passwordRecoveryAlert(error, 'reset'));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -246,13 +243,19 @@ export default function NuevaContrasena() {
         </View>
 
         <AuthButton
-          label={busy ? 'Guardando…' : 'Guardar contraseña'}
+          label={
+            busy
+              ? 'Guardando…'
+              : retry.seconds > 0
+                ? `Reintentar en ${retry.seconds} s`
+                : 'Guardar contraseña'
+          }
           size="medium"
           height={52}
           icon={{ Icon: icons.shieldCheck, width: 13.333, height: 16.667 }}
           iconPosition="leading"
           onPress={save}
-          disabled={busy}
+          disabled={busy || retry.seconds > 0}
           style={styles.submit}
         />
       </View>
