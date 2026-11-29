@@ -40,7 +40,7 @@ La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta
 | Volver a la pestaña | Si la última respuesta tiene menos de 15 s, no se repite la consulta. **Actualizar perfil** fuerza la consulta. |
 | `429` en la consulta | Espera los segundos de `Retry-After` (5 s si no llegan). El botón muestra la cuenta regresiva y el store no envía nada antes. |
 | Editar | El borrador vive aparte del perfil confirmado; las consultas nunca lo pisan. El guardado compara y envía `If-Match` contra la versión desde la que se empezó a editar, no contra un refresco posterior: si otra edición llegó en medio, el servidor responde 412 en lugar de pisarla. Mientras hay un guardado abierto, los campos no cambian el cuerpo ya fijado. |
-| Guardar | Crea una intención con clave, cuerpo e `If-Match` fijos. Un doble toque se une a la solicitud en vuelo. |
+| Guardar | Crea una intención con clave, cuerpo e `If-Match` fijos. La clave es UUIDv7 y sale de `createIdempotencyKey` (`src/data/idempotency-key.ts`), el mismo generador de registro y tienda; solo se genera al confirmar una intención nueva. Los reintentos y las intenciones ya abiertas conservan su clave original, aunque sea anterior a la transición. Un doble toque se une a la solicitud en vuelo. |
 | Resultado incierto (red, tiempo límite, `409 REQUEST_IN_PROGRESS`, 5xx, 2xx ilegible) | Reintenta solo dos veces (1 s y 3 s, o el `Retry-After` si es de 5 s o menos) con la misma intención. Un `Retry-After` mayor no deja el editor bloqueado en "Guardando": pasa a **Reintentar en N s** con la misma intención. Si sigue sin confirmarse, pide **Reintentar**, que reenvía la misma intención: el cambio no se aplica dos veces. |
 | Replay | Si el servidor responde con `Idempotency-Replayed: true`, se toma como el mismo guardado ya hecho. |
 | `412 VERSION_CONFLICT` | Conserva el borrador, consulta la versión actual y bloquea el guardado hasta que llegue. El jugador decide si vuelve a guardar. |
@@ -48,9 +48,9 @@ La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta
 | `400`, `422`, `428` | No se guardó nada; el formulario conserva sus campos. |
 | `403` | "Tu cuenta no permite este cambio en este momento." |
 | `429` en el guardado | Espera el `Retry-After` y reintenta la misma intención. |
-| `401` | En la consulta y en el guardado, renueva una vez con `restoreSession()` y repite (la misma intención, en el guardado) solo si la misma sesión recibe un token nuevo. La sesión de desarrollo no se renueva. |
+| `401` | En la consulta y en el guardado, renueva una vez con `restoreSession()` y repite (la misma intención, en el guardado) solo si la misma sesión recibe un token nuevo. La sesión de desarrollo no se renueva. Si la renovación no lo resuelve (por ejemplo, falla por red), la intención queda en espera, Volver y Cancelar siguen bloqueados y el editor muestra **Cerrar sesión**, el mismo `SignOutButton` del resumen. |
 | Respuesta tardía | Los contadores de generación y de consulta descartan respuestas que ya no corresponden. Una versión menor nunca reemplaza a una mayor. |
-| Cerrar sesión o cambiar de cuenta o sesión | Se limpian perfil, borrador e intención, incluido A → B → A con solicitudes en vuelo. Una intención nunca se envía bajo otra sesión. Renovar el token de la misma sesión conserva todo. |
+| Cerrar sesión o cambiar de cuenta o sesión | Se usa el flujo existente de `signOut()`. Se limpian perfil, borrador e intención, incluido A → B → A con solicitudes en vuelo. Una intención nunca se envía bajo otra sesión. Renovar el token de la misma sesión conserva todo. |
 
 La intención vive solo en memoria y no guarda tokens.
 
@@ -80,6 +80,7 @@ Cubre: `GET` con ETag de la misma versión, `PATCH` con Unicode que sube la vers
 - Entorno: backend local con PostgreSQL desechable y la cuenta ficticia `movil-ana`.
 - `PASS src/__tests__/perfil-api-real.test.ts`: "GET, PATCH, replay de la misma intención y 412 con una versión vieja" (185 ms). 1 prueba pasada de 1.
 - El token se revocó al final con logout: `204`.
+- Esa corrida usó claves UUIDv4. Desde el cambio a `createIdempotencyKey`, la prueba envía UUIDv7 y no se ha vuelto a correr contra el backend local.
 
 ## Prueba visual pendiente
 
@@ -94,7 +95,7 @@ Cubre: `GET` con ETag de la misma versión, `PATCH` con Unicode que sube la vers
 
 ## Límites de lo verificado
 
-- Verificado: `npm run typecheck`, `npm run lint` y `npm test -- --runInBand` (43 suites, 473 pruebas; la prueba real se salta), con `fetch` y la sesión simulados. Además, la prueba real a nivel de API descrita arriba.
+- Verificado: `npm run typecheck`, `npm run lint` y `npm test -- --runInBand` sobre la rama combinada con `develop` (46 suites y 488 pruebas aprobadas; la prueba real se salta), con `fetch` y la sesión simulados. Además, la prueba real a nivel de API descrita arriba.
 - No verificado:
   - La prueba visual en dispositivo.
   - El lector de pantalla y la escala de fuente en dispositivo.
