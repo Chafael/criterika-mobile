@@ -6,7 +6,7 @@ import RecuperarContrasena from '@/app/(auth)/recuperar-contrasena';
 import { resetSessionForTests } from '@/data/session';
 
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), dismissTo: jest.fn(), replace: jest.fn() },
 }));
 jest.mock('expo-crypto', () => ({
   randomUUID: jest.requireActual<{ randomUUID: () => string }>('node:crypto').randomUUID,
@@ -64,7 +64,10 @@ describe('Recuperación mediante API', () => {
       screen.getByLabelText('Código o enlace de recuperación'),
       `https://criterika.test/restablecer#token=${token}`,
     );
-    await fireEvent.changeText(screen.getByPlaceholderText('Crea una clave segura'), 'Contraseña#2026');
+    await fireEvent.changeText(
+      screen.getByPlaceholderText('Crea una clave segura'),
+      'Contraseña#2026',
+    );
     await fireEvent.changeText(screen.getByLabelText('Confirmar contraseña'), 'Contraseña#2026');
     await fireEvent.press(screen.getByRole('button', { name: 'Guardar contraseña' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Guardar contraseña' }));
@@ -98,10 +101,36 @@ describe('Recuperación mediante API', () => {
       screen.getByLabelText('Código o enlace de recuperación'),
       'A'.repeat(65),
     );
-    await fireEvent.changeText(screen.getByPlaceholderText('Crea una clave segura'), 'Contraseña#2026');
+    await fireEvent.changeText(
+      screen.getByPlaceholderText('Crea una clave segura'),
+      'Contraseña#2026',
+    );
     await fireEvent.changeText(screen.getByLabelText('Confirmar contraseña'), 'Contraseña#2026');
     await fireEvent.press(screen.getByRole('button', { name: 'Guardar contraseña' }));
     expect(screen.getByText('El código no es válido o venció')).toBeOnTheScreen();
+    expect(router.dismissTo).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Solicitar otro código' }));
+    expect(router.replace).toHaveBeenCalledWith('/recuperar-contrasena');
+    expect(screen.getByLabelText('Código o enlace de recuperación')).toHaveProp('value', '');
+    expect(screen.getByPlaceholderText('Crea una clave segura')).toHaveProp('value', '');
+    expect(screen.getByLabelText('Confirmar contraseña')).toHaveProp('value', '');
+  });
+
+  it('no envía ni muestra éxito con un enlace malformado', async () => {
+    const fetcher = jest.spyOn(globalThis, 'fetch');
+    await render(<NuevaContrasena />);
+    await fireEvent.changeText(
+      screen.getByLabelText('Código o enlace de recuperación'),
+      'https://criterika.test/restablecer#token=%ZZ',
+    );
+    await fireEvent.changeText(
+      screen.getByPlaceholderText('Crea una clave segura'),
+      'Contraseña#2026',
+    );
+    await fireEvent.changeText(screen.getByLabelText('Confirmar contraseña'), 'Contraseña#2026');
+    await fireEvent.press(screen.getByRole('button', { name: 'Guardar contraseña' }));
+    expect(screen.getByText('Revisa el código de recuperación')).toBeOnTheScreen();
+    expect(fetcher).not.toHaveBeenCalled();
     expect(router.dismissTo).not.toHaveBeenCalled();
   });
 });

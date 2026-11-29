@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
 import type { AlertContent } from '@/components/alert/alert-card';
@@ -258,6 +258,23 @@ export default function NuevaContrasena() {
           disabled={busy || retry.seconds > 0}
           style={styles.submit}
         />
+        {registrationEnabled && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => {
+              setToken('');
+              setPassword('');
+              setConfirmation('');
+              router.replace('/recuperar-contrasena');
+            }}
+            style={styles.requestCode}>
+            <Text style={[typography.textButton, { color: authColors.link }]}>
+              Solicitar otro código
+            </Text>
+          </Pressable>
+        )}
       </View>
     </AuthScreen>
   );
@@ -331,4 +348,5 @@ const styles = StyleSheet.create({
   bold: { fontFamily: typography.label.fontFamily },
   /** The label sits 2 px low: 18 px top and 14 px bottom padding (1:375). */
   submit: { paddingTop: 4 },
+  requestCode: { alignItems: 'center', justifyContent: 'center', minHeight: 48, padding: 12 },
 });
