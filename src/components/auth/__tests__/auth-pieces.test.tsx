@@ -53,12 +53,12 @@ describe('Piezas del acceso', () => {
     const { rerender } = await render(<PasswordRequirements password="" />);
 
     expect(screen.getByText('0 de 4')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Mínimo 8 caracteres: pendiente')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Entre 12 y 128 caracteres: pendiente')).toBeOnTheScreen();
 
-    await rerender(<PasswordRequirements password="criterika1" />);
+    await rerender(<PasswordRequirements password="criterikaweb1" />);
 
     expect(screen.getByText('2 de 4')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Mínimo 8 caracteres: cumplido')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Entre 12 y 128 caracteres: cumplido')).toBeOnTheScreen();
     expect(screen.getByLabelText('Al menos un número: cumplido')).toBeOnTheScreen();
     expect(screen.getByLabelText('Al menos una letra mayúscula: pendiente')).toBeOnTheScreen();
   });

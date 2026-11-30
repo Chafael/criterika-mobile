@@ -20,17 +20,19 @@ describe('Pantalla Recuperar contraseña', () => {
     expect(screen.getByRole('header', { name: 'Recuperar contraseña' })).toBeOnTheScreen();
     expect(screen.getByText('Seguridad de cuenta')).toBeOnTheScreen();
     expect(
-      screen.getByText('Te enviaremos un enlace de un solo uso válido por 10 minutos.'),
+      screen.getByText(
+        'Te enviaremos un código de 6 dígitos de un solo uso válido por 10 minutos.',
+      ),
     ).toBeOnTheScreen();
     expect(screen.getByText(/En Criterika promovemos la privacidad/)).toBeOnTheScreen();
   });
 
-  it('con un correo válido envía el enlace y abre la nueva contraseña', async () => {
+  it('con un correo válido envía el código y abre la nueva contraseña', async () => {
     const user = userEvent.setup();
     await render(<RecuperarContrasena />);
 
     await user.type(screen.getByLabelText('Correo electrónico'), 'jugador@criterika.com');
-    await user.press(screen.getByRole('button', { name: 'Enviar enlace' }));
+    await user.press(screen.getByRole('button', { name: 'Enviar código' }));
 
     expect(router.push).toHaveBeenCalledWith('/nueva-contrasena');
   });
@@ -40,7 +42,7 @@ describe('Pantalla Recuperar contraseña', () => {
     await render(<RecuperarContrasena />);
 
     await user.type(screen.getByLabelText('Correo electrónico'), 'jugador');
-    await user.press(screen.getByRole('button', { name: 'Enviar enlace' }));
+    await user.press(screen.getByRole('button', { name: 'Enviar código' }));
 
     expect(
       screen.getByRole('alert', { name: /^Revisa tu correo electrónico\./ }),
