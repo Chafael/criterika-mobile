@@ -169,6 +169,11 @@ function stage(value: unknown, expected: number): CollectionStage {
   };
 }
 
+/** Parses a `CardView`; any shape outside the contract is a CollectionError UNEXPECTED_RESPONSE. */
+export function parseCollectionCard(value: unknown): CollectionCard {
+  return card(value);
+}
+
 function card(value: unknown): CollectionCard {
   if (!isRecord(value)) unexpected();
   const { id, unidadId, nombre, descripcion, obtenida, imagenBaseMediaId, etapaActual, evoluciones } =
