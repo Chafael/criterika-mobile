@@ -116,7 +116,7 @@ function retryAtFor(error: DictionaryError) {
 /**
  * Runs a request with the current access token. After a 401 it asks the
  * existing session code to renew once and repeats the request only when the
- * same account got a new token. Development sessions are not renewed.
+ * same account got a new token.
  */
 async function withSession<T>(run: (token: string) => Promise<T>): Promise<T> {
   const session = currentSession();
@@ -127,7 +127,6 @@ async function withSession<T>(run: (token: string) => Promise<T>): Promise<T> {
     return await run(token);
   } catch (error) {
     if (!(error instanceof DictionaryError) || error.code !== 'AUTHENTICATION_REQUIRED') throw error;
-    if (session?.development) throw error;
     await restoreSession().catch(() => undefined);
     const renewed = currentSession()?.backend?.accessToken;
     if (started !== sessionGeneration || !renewed || renewed === token) throw error;

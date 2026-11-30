@@ -236,8 +236,35 @@ describe('Estado de la colección', () => {
 
       await ensureCollectionLoaded();
 
+      expect(renew).toHaveBeenCalledTimes(1);
       expect(list).toHaveBeenCalledTimes(1);
       expect(live().error?.code).toBe('AUTHENTICATION_REQUIRED');
+    });
+
+    it('si el token renovado también se rechaza, no renueva otra vez', async () => {
+      const ana = liveSession('ana');
+      startSessionForTests(ana);
+      list.mockRejectedValue(new CollectionError('AUTHENTICATION_REQUIRED', 401));
+      renew.mockImplementation(async () => startSessionForTests(withToken(ana, 'token-nuevo')));
+
+      await ensureCollectionLoaded();
+
+      expect(renew).toHaveBeenCalledTimes(1);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenLastCalledWith('token-nuevo', { limit: 20 }, expect.any(AbortSignal));
+      expect(live().error?.code).toBe('AUTHENTICATION_REQUIRED');
+    });
+
+    it('si la renovación deja otra cuenta, no repite la consulta con su token', async () => {
+      startSessionForTests(liveSession('ana'));
+      list.mockRejectedValueOnce(new CollectionError('AUTHENTICATION_REQUIRED', 401));
+      renew.mockImplementation(async () => startSessionForTests(liveSession('beto')));
+
+      await ensureCollectionLoaded();
+
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(live().status).toBe('idle');
+      expect(live().items).toEqual([]);
     });
   });
 

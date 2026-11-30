@@ -9,14 +9,30 @@ export type PasswordRequirement = {
   isMet: (password: string) => boolean;
 };
 
-export const MIN_PASSWORD_LENGTH = 8;
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
 export const ADULT_AGE = 18;
 
+/** Length counts Unicode code points, as the server does; nothing is trimmed or normalized. */
+function passwordLength(password: string): number {
+  return Array.from(password).length;
+}
+
+/**
+ * The only password policy for creating or changing a password (registration
+ * and recovery use it unchanged). Login does not apply it: earlier passwords
+ * stay valid. Mirrors the server policy: 12 to 128 code points, an uppercase
+ * letter (Lu), a number (N) and a special character (not a letter, number or
+ * space; spaces are allowed but do not count).
+ */
 export const passwordRequirements: readonly PasswordRequirement[] = [
   {
     id: 'length',
-    label: 'Mínimo 8 caracteres',
-    isMet: (password) => [...password].length >= MIN_PASSWORD_LENGTH,
+    label: 'Entre 12 y 128 caracteres',
+    isMet: (password) => {
+      const length = passwordLength(password);
+      return length >= PASSWORD_MIN_LENGTH && length <= PASSWORD_MAX_LENGTH;
+    },
   },
   {
     id: 'uppercase',
@@ -35,22 +51,13 @@ export const passwordRequirements: readonly PasswordRequirement[] = [
   },
 ];
 
-/** Registration API validates the exact Unicode length of the original password. */
-export const registrationPasswordRequirement: PasswordRequirement = {
-  id: 'length',
-  label: 'Entre 12 y 128 caracteres',
-  isMet: (password) => {
-    const length = Array.from(password).length;
-    return length >= 12 && length <= 128;
-  },
-};
-
 export function countMetRequirements(password: string): number {
   return passwordRequirements.filter((requirement) => requirement.isMet(password)).length;
 }
 
+/** The four requirements, and no NUL character (the server rejects it). */
 export function isStrongPassword(password: string): boolean {
-  return countMetRequirements(password) === passwordRequirements.length;
+  return countMetRequirements(password) === passwordRequirements.length && !password.includes('\0');
 }
 
 export function isValidEmail(email: string): boolean {

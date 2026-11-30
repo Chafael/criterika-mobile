@@ -7,9 +7,21 @@ import { Checkbox } from '@/components/auth/checkbox';
 import type { RegistrationDocument, RegistrationDocuments } from '@/data/registration-api';
 import { authColors, authTypography, spacing, typography } from '@/theme';
 
-export type ConsentSelection = { terms: boolean; privacy: boolean; purposes: string[] };
+/** Exactly two acceptances. The purposes are derived from the accepted notice, never chosen one by one. */
+export type ConsentSelection = { terms: boolean; privacy: boolean };
 
-export const emptyConsent: ConsentSelection = { terms: false, privacy: false, purposes: [] };
+export const emptyConsent: ConsentSelection = { terms: false, privacy: false };
+
+/** Necessary purposes of the notice being accepted; optional ones are never consented here. */
+export function necessaryPurposeIds(documents: RegistrationDocuments): string[] {
+  return [
+    ...new Set(
+      documents.avisoPrivacidad.finalidades
+        .filter((purpose) => purpose.necesaria)
+        .map((purpose) => purpose.id),
+    ),
+  ];
+}
 
 type DocumentKey = keyof RegistrationDocuments;
 
@@ -121,24 +133,6 @@ export function RegistrationConsent({
         checked={selection.privacy}
         onToggle={() => onChange({ ...selection, privacy: !selection.privacy })}
       />
-      {documents.avisoPrivacidad.finalidades.map((purpose) => {
-        const checked = selection.purposes.includes(purpose.id);
-        return (
-          <ConsentControl
-            key={purpose.id}
-            label={`Consiento: ${purpose.descripcion}${purpose.necesaria ? ' (necesaria)' : ''}`}
-            checked={checked}
-            onToggle={() =>
-              onChange({
-                ...selection,
-                purposes: checked
-                  ? selection.purposes.filter((id) => id !== purpose.id)
-                  : [...selection.purposes, purpose.id],
-              })
-            }
-          />
-        );
-      })}
       {open ? (
         <DocumentViewer
           title={documentTitles[open]}

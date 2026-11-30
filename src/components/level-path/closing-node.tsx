@@ -6,25 +6,26 @@ import { radii, shadows, sizes, spacing, typography, useColors } from '@/theme';
 
 type ClosingNodeProps = {
   closing: UnitClosing;
+  browse?: boolean;
   onStart?: () => void;
 };
 
 /** Unit closing with collectible card reward (Figma 1:517 / 119:1549). */
-export function ClosingNode({ closing, onStart }: ClosingNodeProps) {
+export function ClosingNode({ closing, browse, onStart }: ClosingNodeProps) {
   const colors = useColors();
   const locked = closing.status === 'locked';
-  const canStart = closing.playable && !locked && !!onStart;
+  const canOpen = !!onStart && (browse || (closing.playable && !locked));
 
   return (
     <Pressable
       style={styles.column}
       accessible
-      accessibilityRole={canStart ? 'button' : undefined}
-      accessibilityHint={canStart ? 'Abre la vista previa del cierre.' : undefined}
-      disabled={!canStart}
+      accessibilityRole={canOpen ? 'button' : undefined}
+      accessibilityHint={canOpen ? 'Abre la vista previa del cierre.' : undefined}
+      disabled={!canOpen}
       onPress={onStart}
       accessibilityLabel={`${closing.title}. ${closing.badge}: ${closing.cardName}.${
-        locked ? ' Bloqueado hasta completar los niveles anteriores.' : ''
+        locked ? (browse ? ' Bloqueado.' : ' Bloqueado hasta completar los niveles anteriores.') : ''
       }`}>
       <View style={[styles.card, { backgroundColor: colors.surfaceLocked }]}>
         <icons.gift color={colors.rewardIcon} />

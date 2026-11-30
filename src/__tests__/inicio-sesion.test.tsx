@@ -37,6 +37,14 @@ describe('Pantalla Inicio de sesión', () => {
     ).toBeOnTheScreen();
   });
 
+  it('no ofrece abrir una sesión pegando un access token, tampoco en desarrollo', async () => {
+    expect(__DEV__).toBe(true);
+    await render(<InicioSesion />);
+
+    expect(screen.queryByLabelText('Access token de desarrollo')).not.toBeOnTheScreen();
+    expect(screen.queryByPlaceholderText('Pega el access token')).not.toBeOnTheScreen();
+  });
+
   it('con credenciales válidas va al código de acceso', async () => {
     await signInWith(mockTestEmails.active, mockPassword);
 
@@ -54,6 +62,13 @@ describe('Pantalla Inicio de sesión', () => {
 
     await user.press(alert);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('no aplica la política de contraseña nueva: una contraseña histórica corta llega al servicio', async () => {
+    await signInWith(mockTestEmails.blocked, 'abc');
+
+    expect(screen.getByRole('header', { name: 'Cuenta bloqueada' })).toBeOnTheScreen();
+    expect(screen.queryByText('Tu contraseña aún no es segura')).toBeNull();
   });
 
   it('muestra la ventana 19.09 cuando la cuenta está bloqueada', async () => {

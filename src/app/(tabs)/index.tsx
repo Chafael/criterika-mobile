@@ -5,20 +5,26 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { LevelPathView } from '@/components/level-path/level-path-view';
 import { DemoNotice } from '@/components/demo-notice';
 import { LevelPreviewSheet } from '@/components/level-path/level-preview-sheet';
+import { LiveLearningPath } from '@/components/level-path/live-learning-path';
 import { NextUnitCard } from '@/components/level-path/next-unit-card';
 import { UnitCard } from '@/components/level-path/unit-card';
 import { getUnitProgress, toClosingLevel, useLevelPath, type Level } from '@/data/level-path';
+import { useSession } from '@/data/session';
 import { useRefreshEconomyOnFocus } from '@/hooks/use-economy';
 import { spacing, useColors } from '@/theme';
 
 /** "06. Camino de niveles" (Figma 1:388) with its level preview (26:78). */
 export default function Niveles() {
+  const sessionId = useSession()?.backend?.sessionId;
+  useRefreshEconomyOnFocus();
+  return sessionId ? <LiveLearningPath key={sessionId} sessionId={sessionId} /> : <DemoPath />;
+}
+
+function DemoPath() {
   const colors = useColors();
   const path = useLevelPath();
   const progress = getUnitProgress(path);
   const [selected, setSelected] = useState<Level | null>(null);
-  // Keeps the header counters current with the server when coming back here.
-  useRefreshEconomyOnFocus();
   const preview = selected
     ? (path.previews.find((item) => item.levelId === selected.id) ?? null)
     : null;
