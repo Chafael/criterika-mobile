@@ -34,10 +34,10 @@ describe('Pantalla Nueva contraseña', () => {
   });
 
   it('guarda la contraseña segura y vuelve al inicio de sesión', async () => {
-    await save('Nueva#2026', 'Nueva#2026');
+    await save('Nueva#2026-demo', 'Nueva#2026-demo');
 
     expect(router.dismissTo).toHaveBeenCalledWith('/inicio-sesion');
-    await expect(signIn(mockTestEmails.active, 'Nueva#2026')).resolves.toMatchObject({
+    await expect(signIn(mockTestEmails.active, 'Nueva#2026-demo')).resolves.toMatchObject({
       status: 'code-sent',
     });
   });
@@ -51,8 +51,18 @@ describe('Pantalla Nueva contraseña', () => {
     expect(router.dismissTo).not.toHaveBeenCalled();
   });
 
+  it('aplica los mismos cuatro requisitos que el registro, con 11 caracteres insuficientes', async () => {
+    await save('Nueva#2026a', 'Nueva#2026a');
+
+    expect(
+      screen.getByRole('alert', { name: /^Tu contraseña aún no es segura\./ }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Entre 12 y 128 caracteres: pendiente')).toBeOnTheScreen();
+    expect(router.dismissTo).not.toHaveBeenCalled();
+  });
+
   it('exige que la confirmación coincida', async () => {
-    await save('Nueva#2026', 'Nueva#2027');
+    await save('Nueva#2026-demo', 'Nueva#2027-demo');
 
     expect(
       screen.getByRole('alert', { name: /^Las contraseñas no coinciden\./ }),

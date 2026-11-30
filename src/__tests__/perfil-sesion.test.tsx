@@ -95,6 +95,15 @@ describe('Perfil: guardado que espera autenticación', () => {
     expect(currentSession()?.backend?.usuario.id).toBe('ana');
   });
 
+  it('solo ofrece el cierre de sesión real, sin herramientas de desarrollo', async () => {
+    await waitingForAuthentication();
+
+    expect(__DEV__).toBe(true);
+    expect(screen.getAllByRole('button', { name: 'Cerrar sesión' })).toHaveLength(1);
+    expect(screen.queryByText('Cerrar sesión de desarrollo')).not.toBeOnTheScreen();
+    expect(screen.queryByText(/Solo desarrollo/)).not.toBeOnTheScreen();
+  });
+
   it('cerrar sesión usa el flujo existente y limpia el perfil, el borrador y la intención', async () => {
     await waitingForAuthentication();
     const session = liveSession('ana');

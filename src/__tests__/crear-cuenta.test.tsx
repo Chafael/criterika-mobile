@@ -74,7 +74,7 @@ describe('Pantalla Crear cuenta', () => {
     await render(<CrearCuenta />);
 
     await user.type(screen.getByLabelText('Fecha de nacimiento, obligatorio'), '10122000');
-    await user.type(screen.getByLabelText('Contraseña, obligatorio'), 'Analitica#1');
+    await user.type(screen.getByLabelText('Contraseña, obligatorio'), 'Analitica#1843');
 
     expect(screen.getByLabelText('Fecha de nacimiento, obligatorio')).toHaveDisplayValue(
       '10/12/2000',
@@ -121,6 +121,13 @@ describe('Pantalla Crear cuenta', () => {
   it('exige los cuatro requisitos de la contraseña', async () => {
     await fillForm({ password: 'analitica1843', confirmation: 'analitica1843' });
     expectAlert('Tu contraseña aún no es segura');
+  });
+
+  it('con 11 caracteres la contraseña no cumple la política única', async () => {
+    await fillForm({ password: 'Analitica#1', confirmation: 'Analitica#1' });
+    expectAlert('Tu contraseña aún no es segura');
+    expect(screen.getByLabelText('Entre 12 y 128 caracteres: pendiente')).toBeOnTheScreen();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it('exige que la confirmación coincida', async () => {

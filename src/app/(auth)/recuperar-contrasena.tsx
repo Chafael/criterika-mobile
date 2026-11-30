@@ -7,11 +7,13 @@ import type { AlertContent } from '@/components/alert/alert-card';
 import { AuthButton } from '@/components/auth/auth-button';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
+import { retryWaitSeconds, useRetryWait } from '@/components/auth/retry-wait';
 import { TextField } from '@/components/auth/text-field';
 import { isValidEmail } from '@/data/access-rules';
 import {
   createRegistrationKey,
   registrationEnabled,
+  RegistrationError,
   retainRegistrationKey,
 } from '@/data/registration-api';
 import { requestPasswordReset } from '@/data/session';
@@ -36,9 +38,10 @@ export default function RecuperarContrasena() {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const requestKey = useRef<string | undefined>(undefined);
+  const wait = useRetryWait();
 
   const send = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || wait.active()) return;
     if (!isValidEmail(email)) {
       setBanner(invalidEmailAlert);
       return;
@@ -54,11 +57,21 @@ export default function RecuperarContrasena() {
       else router.push('/nueva-contrasena');
     } catch (error) {
       if (!retainRegistrationKey(error)) requestKey.current = undefined;
-      setBanner({
-        tone: 'danger',
-        title: 'No se pudo enviar la solicitud',
-        message: 'Comprueba tu conexión e inténtalo de nuevo.',
-      });
+      const seconds = retryWaitSeconds(error);
+      if (seconds) wait.start(seconds);
+      setBanner(
+        error instanceof RegistrationError && error.code === 'RATE_LIMITED'
+          ? {
+              tone: 'danger',
+              title: 'Demasiados intentos',
+              message: `Espera ${seconds} segundos antes de intentarlo de nuevo.`,
+            }
+          : {
+              tone: 'danger',
+              title: 'No se pudo enviar la solicitud',
+              message: 'Comprueba tu conexión e inténtalo de nuevo.',
+            },
+      );
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -115,8 +128,8 @@ export default function RecuperarContrasena() {
             styles.description,
             { color: authColors.textSecondary },
           ]}>
-          Introduce tu correo electrónico registrado y te enviaremos un enlace para restablecer tu
-          contraseña.
+          Introduce tu correo electrónico registrado y te enviaremos un código de 6 dígitos para
+          restablecer tu contraseña.
         </Text>
 
         <View style={styles.form}>
@@ -140,16 +153,22 @@ export default function RecuperarContrasena() {
             textContentType="emailAddress"
             onSubmitEditing={send}>
             <Text style={[typography.body, styles.helper, { color: authColors.textSecondary }]}>
-              Te enviaremos un enlace de un solo uso válido por 10 minutos.
+              Te enviaremos un código de 6 dígitos de un solo uso válido por 10 minutos.
             </Text>
           </TextField>
           <AuthButton
-            label={busy ? 'Enviando…' : 'Enviar enlace'}
+            label={
+              busy
+                ? 'Enviando…'
+                : wait.left > 0
+                  ? `Enviar código (${wait.left} s)`
+                  : 'Enviar código'
+            }
             size="large"
             height={48}
             icon={{ Icon: icons.send, width: 15.833, height: 13.333 }}
             onPress={send}
-            disabled={busy}
+            disabled={busy || wait.left > 0}
             style={styles.submit}
           />
           {registrationEnabled && sent && (
@@ -165,7 +184,7 @@ export default function RecuperarContrasena() {
               onPress={() => router.push('/nueva-contrasena')}
               style={styles.enterCode}>
               <Text style={[typography.textButton, { color: authColors.link }]}>
-                Ya tengo un código o enlace
+                Ya tengo un código
               </Text>
             </Pressable>
           )}

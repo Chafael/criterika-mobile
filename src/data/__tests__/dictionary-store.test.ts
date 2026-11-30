@@ -419,14 +419,6 @@ describe('Estado del diccionario', () => {
       expect(live().error?.code).toBe('AUTHENTICATION_REQUIRED');
     });
 
-    it('la sesión de desarrollo no intenta renovar', async () => {
-      startSessionForTests({ ...liveSession('ana'), development: true });
-      list.mockRejectedValue(new DictionaryError('AUTHENTICATION_REQUIRED', 401));
-
-      await ensureDictionaryLoaded();
-
-      expect(renew).not.toHaveBeenCalled();
-    });
   });
 
   describe('Detalle', () => {

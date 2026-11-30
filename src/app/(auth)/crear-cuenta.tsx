@@ -10,7 +10,11 @@ import { BackButton } from '@/components/auth/back-button';
 import { Checkbox } from '@/components/auth/checkbox';
 import { PasswordRequirements } from '@/components/auth/password-requirements';
 import { registrationAlert } from '@/components/auth/registration-alert';
-import { emptyConsent, RegistrationConsent } from '@/components/auth/registration-consent';
+import {
+  emptyConsent,
+  necessaryPurposeIds,
+  RegistrationConsent,
+} from '@/components/auth/registration-consent';
 import { TextField, type TextFieldProps } from '@/components/auth/text-field';
 import {
   formatBirthDateInput,
@@ -18,7 +22,6 @@ import {
   isStrongPassword,
   isValidEmail,
   parseBirthDate,
-  registrationPasswordRequirement,
 } from '@/data/access-rules';
 import {
   createRegistrationKey,
@@ -86,16 +89,11 @@ function validate(form: Form): AlertContent | null {
       message: 'Escribe un correo válido, como tu.correo@ejemplo.com.',
     };
   }
-  const validPassword = registrationEnabled
-    ? registrationPasswordRequirement.isMet(form.password)
-    : isStrongPassword(form.password);
-  if (!validPassword) {
+  if (!isStrongPassword(form.password)) {
     return {
       tone: 'danger',
       title: 'Tu contraseña aún no es segura',
-      message: registrationEnabled
-        ? 'Escribe una contraseña de entre 12 y 128 caracteres.'
-        : 'Cumple los 4 requisitos de seguridad.',
+      message: 'Cumple los 4 requisitos de seguridad.',
     };
   }
   if (form.password !== form.confirmation) {
@@ -175,18 +173,11 @@ export default function CrearCuenta() {
       return;
     }
     if (registrationEnabled && !documents) return;
-    if (
-      documents &&
-      (!consent.terms ||
-        !consent.privacy ||
-        documents.avisoPrivacidad.finalidades.some(
-          ({ id, necesaria }) => necesaria && !consent.purposes.includes(id),
-        ))
-    ) {
+    if (documents && (!consent.terms || !consent.privacy)) {
       setBanner({
         tone: 'danger',
         title: 'Completa las aceptaciones requeridas',
-        message: 'Acepta los términos, reconoce el aviso y selecciona las finalidades necesarias.',
+        message: 'Acepta los Términos y condiciones y reconoce el Aviso de privacidad.',
       });
       return;
     }
@@ -209,7 +200,7 @@ export default function CrearCuenta() {
               avisoVersionId: documents.avisoPrivacidad.id,
               aceptaTerminos: true,
               reconoceAvisoPresentado: true,
-              consienteFinalidadesIds: consent.purposes,
+              consienteFinalidadesIds: necessaryPurposeIds(documents),
             }
           : undefined,
         requestKey.current,
@@ -339,10 +330,7 @@ export default function CrearCuenta() {
           autoCapitalize="none"
           autoComplete="new-password"
           textContentType="newPassword">
-          <PasswordRequirements
-            password={form.password}
-            requirements={registrationEnabled ? [registrationPasswordRequirement] : undefined}
-          />
+          <PasswordRequirements password={form.password} />
         </TextField>
         <TextField
           {...fieldBase}
