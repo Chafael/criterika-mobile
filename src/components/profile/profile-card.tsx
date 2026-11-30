@@ -87,7 +87,7 @@ export function ProfileDetails({ profile }: { profile: UserProfile }) {
       />
       <Detail Icon={icons.history} label="Miembro desde" value={memberSince(profile)} />
       <Text style={[typography.caption, { color: colors.textSecondary }]}>
-        El correo y la fecha de nacimiento no se cambian aquí: se rectifican desde privacidad.
+        El correo y la fecha de nacimiento no se cambian aquí: se rectifican con una solicitud en Privacidad.
       </Text>
     </View>
   );

@@ -72,7 +72,7 @@ describe('Perfil: datos del jugador', () => {
     expect(screen.getByLabelText('Correo: ana@example.test')).toBeOnTheScreen();
     expect(screen.getByLabelText('Fecha de nacimiento: 15 de abril de 2000')).toBeOnTheScreen();
     expect(screen.getByLabelText('Estado de la cuenta: Activa')).toBeOnTheScreen();
-    expect(screen.getByText(/se rectifican desde privacidad/)).toBeOnTheScreen();
+    expect(screen.getByText(/se rectifican con una solicitud en Privacidad/)).toBeOnTheScreen();
     expect(get).toHaveBeenCalledWith('token-ana');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Editar perfil' }));

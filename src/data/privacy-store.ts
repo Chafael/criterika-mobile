@@ -109,7 +109,7 @@ let purposesGeneration = 0;
 let createIntent: { key: string; body: PrivacyRequestBody } | null = null;
 let messageIntent: { key: string; requestId: string; text: string } | null = null;
 let creating: Promise<void> | null = null;
-let sending: Promise<void> | null = null;
+let sending: Promise<boolean> | null = null;
 const listeners = new Set<() => void>();
 
 function setState(next: PrivacyStoreState) {
@@ -383,13 +383,16 @@ function messageProblem(error: unknown): MessageProblem {
   return 'failed';
 }
 
-/** Adds a clarification to an own case and reads the case again from the server. */
-export function sendPrivacyMessage(requestId: string, raw: string): Promise<void> {
+/**
+ * Adds a clarification to an own case and reads the case again from the
+ * server. Resolves `true` only when the server saved the message.
+ */
+export function sendPrivacyMessage(requestId: string, raw: string): Promise<boolean> {
   if (sending) return sending;
   const text = raw.trim();
-  if (state.mode !== 'live' || !ownSessionId || !text) return Promise.resolve();
+  if (state.mode !== 'live' || !ownSessionId || !text) return Promise.resolve(false);
   const { message } = state;
-  if (message.status === 'failed' && limited(message.retryAt)) return Promise.resolve();
+  if (message.status === 'failed' && limited(message.retryAt)) return Promise.resolve(false);
   if (!messageIntent || messageIntent.requestId !== requestId || messageIntent.text !== text)
     messageIntent = { key: createIdempotencyKey(), requestId, text };
   const input = messageIntent;
@@ -399,18 +402,20 @@ export function sendPrivacyMessage(requestId: string, raw: string): Promise<void
   sending = (async () => {
     try {
       await sessionBoundRequest(own, (token) => addMyPrivacyMessage(token, input));
-      if (session !== sessionGeneration) return;
+      if (session !== sessionGeneration) return false;
       messageIntent = null;
       update(() => ({ message: { status: 'sent', requestId } }));
       await openPrivacyRequest(requestId);
+      return true;
     } catch (error) {
-      if (session !== sessionGeneration) return;
+      if (session !== sessionGeneration) return false;
       const problem = messageProblem(error);
       if (problem !== 'uncertain') messageIntent = null;
       update(() => ({
         message: { status: 'failed', requestId, problem, retryAt: waitUntil(toError(error)) },
       }));
       if (problem === 'closed' || problem === 'not-found') await openPrivacyRequest(requestId);
+      return false;
     }
   })().finally(() => {
     sending = null;
