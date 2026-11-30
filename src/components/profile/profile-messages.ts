@@ -47,7 +47,7 @@ export function memberSince(profile: UserProfile) {
   return formatInstant(profile.creadaEn);
 }
 
-/** Neutral avatar: initials of the confirmed names (no image is loaded from `avatarMediaId`). */
+/** Neutral avatar: initials of the confirmed names, shown when there is no protected image. */
 export function initials(profile: UserProfile) {
   // NFC first, so a letter and its combining accent count as one character.
   const first = (text: string) => [...text.normalize('NFC').trim()][0]?.toUpperCase() ?? '';

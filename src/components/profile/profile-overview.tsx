@@ -17,6 +17,7 @@ const openPasswordChange = () => router.push('/cambiar-contrasena');
 const openSessions = () => router.push('/sesiones');
 const openLegalDocuments = () => router.push('/documentos');
 const openPrivacy = () => router.push('/privacidad');
+const openAvatar = () => router.push('/avatar');
 
 /**
  * Profile summary of the tab: identity, read-only data and the entry to the
@@ -88,6 +89,14 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Editar perfil"
         subtitle="Nombre y apellidos"
         onPress={startEditing}
+      />
+      <ActionItem
+        Icon={icons.personCheck}
+        title="Foto de perfil"
+        subtitle={
+          profile.avatarMediaId ? 'Cámbiala o quítala' : 'Opcional; si no hay, usamos tus iniciales'
+        }
+        onPress={openAvatar}
       />
       <ActionItem
         Icon={icons.lockReset}
