@@ -14,6 +14,10 @@ jest.mock('expo-router', () => {
     useFocusEffect: (effect: () => void) => useEffect(() => effect(), [effect]),
   };
 });
+jest.mock('@/data/profile-api', () => ({
+  ...jest.requireActual('@/data/profile-api'),
+  getProfile: jest.fn(() => new Promise(() => undefined)),
+}));
 jest.mock('@/data/economy-api', () => ({
   ...jest.requireActual('@/data/economy-api'),
   getEconomy: jest.fn(),
