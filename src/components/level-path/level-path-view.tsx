@@ -9,10 +9,11 @@ import { LevelNode } from './level-node';
 
 type LevelPathViewProps = {
   levels: Level[];
-  closing: UnitClosing;
-  mascotMessage: string;
+  closing?: UnitClosing;
+  mascotMessage?: string;
+  browse?: boolean;
   onStartLevel: (level: Level) => void;
-  onStartClosing: () => void;
+  onStartClosing?: () => void;
 };
 
 /**
@@ -34,6 +35,7 @@ export function LevelPathView({
   levels,
   closing,
   mascotMessage,
+  browse,
   onStartLevel,
   onStartClosing,
 }: LevelPathViewProps) {
@@ -55,14 +57,17 @@ export function LevelPathView({
           ]}>
           <LevelNode
             level={level}
+            browse={browse}
             mascotMessage={level.status === 'active' ? mascotMessage : undefined}
             onStart={() => onStartLevel(level)}
           />
         </View>
       ))}
-      <View style={[styles.row, styles.center, { paddingBottom: GAP_AFTER.closing }]}>
-        <ClosingNode closing={closing} onStart={onStartClosing} />
-      </View>
+      {closing && (
+        <View style={[styles.row, styles.center, { paddingBottom: GAP_AFTER.closing }]}>
+          <ClosingNode closing={closing} browse={browse} onStart={onStartClosing} />
+        </View>
+      )}
     </View>
   );
 }

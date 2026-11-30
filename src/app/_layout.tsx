@@ -76,7 +76,10 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={session !== null} redirectTo="/inicio-sesion">
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="nivel/[levelId]" />
+          <Stack.Screen
+            name="nivel/[levelId]"
+            options={session?.backend ? { presentation: 'transparentModal' } : undefined}
+          />
           <Stack.Screen name="movimientos" />
         </Stack.Protected>
         <Stack.Protected guard={session === null}>
