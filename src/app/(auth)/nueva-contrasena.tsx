@@ -9,11 +9,7 @@ import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { PasswordRequirements } from '@/components/auth/password-requirements';
 import { TextField, type TextFieldProps } from '@/components/auth/text-field';
-import {
-  isStrongPassword,
-  passwordRequirements,
-  registrationPasswordRequirement,
-} from '@/data/access-rules';
+import { isStrongPassword } from '@/data/access-rules';
 import {
   createRegistrationKey,
   registrationEnabled,
@@ -60,18 +56,12 @@ export default function NuevaContrasena() {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const resetKey = useRef<string | undefined>(undefined);
-  const requirements = registrationEnabled
-    ? [registrationPasswordRequirement, ...passwordRequirements.slice(1)]
-    : passwordRequirements;
 
   const goToSignIn = () => router.dismissTo('/inicio-sesion');
 
   const save = async () => {
     if (inFlight.current) return;
-    if (
-      !isStrongPassword(password) ||
-      (registrationEnabled && !registrationPasswordRequirement.isMet(password))
-    ) {
+    if (!isStrongPassword(password)) {
       setBanner(weakPasswordAlert);
       return;
     }
@@ -209,7 +199,7 @@ export default function NuevaContrasena() {
             resetKey.current = undefined;
           }}
           secureTextEntry={!passwordVisible}>
-          <PasswordRequirements password={password} requirements={requirements} />
+          <PasswordRequirements password={password} />
         </TextField>
         <TextField
           {...fieldBase}

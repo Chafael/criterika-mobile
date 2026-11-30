@@ -64,6 +64,13 @@ describe('Pantalla Inicio de sesión', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('no aplica la política de contraseña nueva: una contraseña histórica corta llega al servicio', async () => {
+    await signInWith(mockTestEmails.blocked, 'abc');
+
+    expect(screen.getByRole('header', { name: 'Cuenta bloqueada' })).toBeOnTheScreen();
+    expect(screen.queryByText('Tu contraseña aún no es segura')).toBeNull();
+  });
+
   it('muestra la ventana 19.09 cuando la cuenta está bloqueada', async () => {
     const user = await signInWith(mockTestEmails.blocked, 'cualquiera');
 

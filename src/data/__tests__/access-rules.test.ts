@@ -14,9 +14,12 @@ function metIds(password: string) {
 
 describe('Reglas de acceso', () => {
   describe('contraseña', () => {
-    it('lista los cuatro requisitos del diseño', () => {
+    const pad = (base: string, length: number, filler = 'a') =>
+      base + filler.repeat(length - Array.from(base).length);
+
+    it('lista los cuatro requisitos de una única política', () => {
       expect(passwordRequirements.map((item) => item.label)).toEqual([
-        'Mínimo 8 caracteres',
+        'Entre 12 y 128 caracteres',
         'Al menos una letra mayúscula',
         'Al menos un número',
         'Al menos un carácter especial (!@#$…)',
@@ -25,11 +28,56 @@ describe('Reglas de acceso', () => {
 
     it('evalúa cada requisito por separado', () => {
       expect(metIds('')).toEqual([]);
-      expect(metIds('abcdefgh')).toEqual(['length']);
+      expect(metIds('abcdefghijkl')).toEqual(['length']);
       expect(metIds('Abc')).toEqual(['uppercase']);
       expect(metIds('abc1')).toEqual(['number']);
       expect(metIds('abc!')).toEqual(['special']);
-      expect(metIds('Ñandú 2026')).toEqual(['length', 'uppercase', 'number']);
+      expect(metIds('Ñandú 2026 abc')).toEqual(['length', 'uppercase', 'number']);
+    });
+
+    it.each([
+      [11, false],
+      [12, true],
+      [128, true],
+      [129, false],
+    ])('con %i caracteres cumple la política: %s', (length, expected) => {
+      expect(isStrongPassword(pad('A1!', length))).toBe(expected);
+    });
+
+    it.each([
+      ['sin mayúscula', 'contrasena#2026'],
+      ['sin número', 'Contrasena#segura'],
+      ['sin especial', 'Contrasena2026ok'],
+      ['con espacios como único especial', 'Contrasena 2026 ok'],
+    ])('rechaza una contraseña %s', (_name, password) => {
+      expect(isStrongPassword(password)).toBe(false);
+    });
+
+    it('los espacios se permiten pero no cuentan como especial', () => {
+      expect(isStrongPassword('Contraseña 2026 #')).toBe(true);
+      expect(metIds('A 1 a a a a a a a a a')).toEqual(['length', 'uppercase', 'number']);
+    });
+
+    it('acepta mayúsculas y números Unicode', () => {
+      expect(isStrongPassword('Ñandúcontra٣!!')).toBe(true);
+      expect(isStrongPassword('Éxito-segura-Ⅷ')).toBe(true);
+    });
+
+    it('cuenta puntos de código: un par sustituto es un carácter', () => {
+      const emoji = '\u{1F510}';
+      expect(isStrongPassword('A1' + emoji.repeat(10))).toBe(true);
+      expect(isStrongPassword('A1' + emoji.repeat(9))).toBe(false);
+      expect(isStrongPassword('A1!' + emoji.repeat(125))).toBe(true);
+      expect(isStrongPassword('A1!' + emoji.repeat(126))).toBe(false);
+    });
+
+    it('no recorta ni normaliza: los espacios en los extremos cuentan', () => {
+      expect(isStrongPassword('  A1!aaaaaaaa')).toBe(true);
+      expect(isStrongPassword('A1!aaaaaaa')).toBe(false);
+    });
+
+    it('rechaza NUL', () => {
+      expect(isStrongPassword('Contraseña\0#2026')).toBe(false);
     });
 
     it('solo es segura con los cuatro requisitos', () => {

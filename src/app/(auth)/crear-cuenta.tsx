@@ -18,7 +18,6 @@ import {
   isStrongPassword,
   isValidEmail,
   parseBirthDate,
-  registrationPasswordRequirement,
 } from '@/data/access-rules';
 import {
   createRegistrationKey,
@@ -86,16 +85,11 @@ function validate(form: Form): AlertContent | null {
       message: 'Escribe un correo válido, como tu.correo@ejemplo.com.',
     };
   }
-  const validPassword = registrationEnabled
-    ? registrationPasswordRequirement.isMet(form.password)
-    : isStrongPassword(form.password);
-  if (!validPassword) {
+  if (!isStrongPassword(form.password)) {
     return {
       tone: 'danger',
       title: 'Tu contraseña aún no es segura',
-      message: registrationEnabled
-        ? 'Escribe una contraseña de entre 12 y 128 caracteres.'
-        : 'Cumple los 4 requisitos de seguridad.',
+      message: 'Cumple los 4 requisitos de seguridad.',
     };
   }
   if (form.password !== form.confirmation) {
@@ -339,10 +333,7 @@ export default function CrearCuenta() {
           autoCapitalize="none"
           autoComplete="new-password"
           textContentType="newPassword">
-          <PasswordRequirements
-            password={form.password}
-            requirements={registrationEnabled ? [registrationPasswordRequirement] : undefined}
-          />
+          <PasswordRequirements password={form.password} />
         </TextField>
         <TextField
           {...fieldBase}
