@@ -42,6 +42,7 @@ export type LivePreview = LevelPreview & {
   unitId: string;
   canStart: boolean;
   blockers: string[];
+  hasActiveAttempt: boolean;
   showReward: boolean;
   cardId: string | null;
 };
@@ -126,20 +127,25 @@ export async function getLevelPreview(sessionId: string, levelId: string): Promi
   const current = level(row.nivel);
   if (current.id !== levelId.toLowerCase()) return invalid();
   const reward = record(row.recompensa);
+  const blockers = list(
+    row.motivosBloqueo,
+    (code) => ({
+      code,
+      message:
+        code === 'CONTENIDO_NO_DISPONIBLE' && current.unavailable
+          ? current.unavailable
+          : message(blockMessages, code),
+    }),
+    0,
+    10,
+  );
   return {
     level: current,
     levelId: current.id,
     unitId: id(row.unidadId),
     canStart: bool(row.puedeIniciar),
-    blockers: list(
-      row.motivosBloqueo,
-      (code) =>
-        code === 'CONTENIDO_NO_DISPONIBLE' && current.unavailable
-          ? current.unavailable
-          : message(blockMessages, code),
-      0,
-      10,
-    ),
+    blockers: blockers.map((blocker) => blocker.message),
+    hasActiveAttempt: blockers.some((blocker) => blocker.code === 'INTENTO_ACTIVO'),
     activities: list(
       row.actividades,
       (activity) => message(activityLabels, record(activity).tipo),

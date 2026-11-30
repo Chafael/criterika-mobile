@@ -85,6 +85,8 @@ export default function RootLayout() {
           <Stack.Screen name="cambiar-contrasena" />
           <Stack.Screen name="sesiones" />
           <Stack.Screen name="documentos" />
+          <Stack.Screen name="partida/[levelId]" />
+          <Stack.Screen name="historial" />
         </Stack.Protected>
         <Stack.Protected guard={session === null}>
           <Stack.Screen name="(auth)" />

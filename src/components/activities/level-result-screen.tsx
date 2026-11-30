@@ -25,7 +25,11 @@ const primary = {
   label: palette.onActiveNode,
   shadow: 'rgba(53, 27, 5, 0.18)',
 };
-const secondary = { face: palette.surfaceCard, label: palette.textPrimary, shadow: 'transparent' };
+const secondary = {
+  face: palette.surfaceCard,
+  label: palette.textPrimary,
+  shadow: 'transparent',
+};
 
 export type LevelResultData =
   | {
@@ -41,6 +45,7 @@ export type LevelResultData =
       maximumLives: number;
       nextLifeAt: number | null;
       started: boolean;
+      reason?: string;
     };
 
 export function LevelResultScreen({
@@ -55,7 +60,7 @@ export function LevelResultScreen({
 }: {
   levelTitle: string;
   levelNumber: number;
-  unitNumber: number;
+  unitNumber: number | null;
   result: LevelResultData;
   onBack: () => void;
   onRetry: () => void;
@@ -68,7 +73,7 @@ export function LevelResultScreen({
     <View style={styles.badge}>
       <icons.shield color={palette.tabActive} />
       <Text style={[typography.overline, styles.secondaryText]}>
-        Unidad {unitNumber} • Nivel {levelNumber}
+        {unitNumber !== null && `Unidad ${unitNumber} • `}Nivel {levelNumber}
       </Text>
     </View>
   );
@@ -85,7 +90,9 @@ export function LevelResultScreen({
         </Text>
         <Text style={styles.subtitle}>
           {result.unit
-            ? `Terminaste la unidad ${result.unit.title}.`
+            ? result.unit.title
+              ? `Terminaste la unidad ${result.unit.title}.`
+              : 'Aprobaste todas las actividades del cierre de unidad.'
             : `Aprobaste las ${result.activities} actividades del nivel ${levelTitle}.`}
         </Text>
         <View style={styles.celebrationArt}>
@@ -122,7 +129,9 @@ export function LevelResultScreen({
           <View style={styles.card}>
             <View style={styles.cardTitle}>
               <Text style={[typography.captionBold, styles.cardBadge]}>Nueva carta obtenida</Text>
-              <Text style={[typography.caption, styles.secondaryText]}>Unidad {unitNumber}</Text>
+              {unitNumber !== null && (
+                <Text style={[typography.caption, styles.secondaryText]}>Unidad {unitNumber}</Text>
+              )}
             </View>
             <View style={styles.cardSummary}>
               <RewardCardArt />
@@ -158,13 +167,23 @@ export function LevelResultScreen({
       <View style={styles.failure}>
         <Image style={styles.reflective} resizeMode="contain" source={reflective} />
         <Text accessibilityRole="header" style={styles.heading}>
-          {result.started ? 'No superaste el nivel' : 'No te quedan vidas'}
+          {result.reason === 'TIMEOUT'
+            ? 'El intento venció'
+            : result.reason === 'SALIDA_CONFIRMADA'
+              ? 'Saliste del intento'
+              : result.reason && ['PRIVACIDAD', 'SANCION', 'FALLO_SERVICIO'].includes(result.reason)
+                ? 'El intento fue cancelado'
+                : result.started
+                  ? 'No superaste el nivel'
+                  : 'No te quedan vidas'}
         </Text>
         {noLives ? (
           <RecoveryTime nextLifeAt={result.nextLifeAt} />
         ) : (
           <Text style={styles.subtitle}>
-            Una actividad falló 3 veces.{' '}
+            {result.reason === undefined || result.reason === 'TERCER_FALLO'
+              ? 'Una actividad falló 3 veces. '
+              : ''}
             {result.lives === 1 ? 'Te queda 1 vida.' : `Te quedan ${result.lives} vidas.`}
           </Text>
         )}
