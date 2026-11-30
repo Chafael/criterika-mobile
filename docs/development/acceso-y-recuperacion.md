@@ -21,6 +21,17 @@ Guía de verificación del cambio de acceso en la app. El contrato del servidor 
 | Reenvío | Pedir un código nuevo envía solo el correo, limpia el código, muestra aviso genérico y espera 60 s. |
 | Red | La clave de idempotencia se conserva en el reintento; la intención incierta se resuelve explícitamente. |
 
+## Límites del servidor (429 y Retry-After)
+
+La solicitud inicial del código, «Pedir un código nuevo» y «Guardar contraseña» comparten el mismo tratamiento (`src/components/auth/retry-wait.ts`, sobre `useRetryCountdown`):
+
+- Un error con `Retry-After` fija un plazo local. Mientras dure, el botón queda deshabilitado con la espera en la etiqueta y el manejador rechaza el toque y el envío con Enter, aunque la pantalla aún no se haya redibujado.
+- Un `429 RATE_LIMITED` sin `Retry-After` espera 60 s.
+- Se muestra «Demasiados intentos» con la espera, no un error de conexión.
+- Editar el correo u otros campos no borra el plazo vigente.
+- La clasificación de errores no cambia: un `429` es definitivo; un error incierto (red o 5xx) conserva clave y cuerpo, y el reintento los reenvía iguales tras el plazo.
+- El temporizador se detiene al desmontar la pantalla.
+
 ## Comandos de verificación
 
 ```
@@ -29,9 +40,9 @@ npx expo lint
 npx jest
 ```
 
-Resultado en esta rama: tsc sin errores, lint sin avisos, jest 47 suites pasadas y 1 omitida (517 pruebas pasadas, 1 omitida).
+Resultado en esta rama: tsc sin errores, lint sin avisos, jest 48 suites pasadas y 1 omitida (526 pruebas pasadas, 1 omitida).
 
-Pruebas relevantes: `access-rules.test.ts`, `crear-cuenta.test.tsx`, `registro-casillas.test.tsx`, `nueva-contrasena.test.tsx`, `nueva-contrasena-confirmacion.test.tsx`, `nueva-contrasena-codigo.test.tsx`, `recuperar-contrasena.test.tsx`, `recuperacion-real.test.tsx`, `session.test.ts`.
+Pruebas relevantes: `access-rules.test.ts`, `crear-cuenta.test.tsx`, `registro-casillas.test.tsx`, `nueva-contrasena.test.tsx`, `nueva-contrasena-confirmacion.test.tsx`, `nueva-contrasena-codigo.test.tsx`, `recuperar-contrasena.test.tsx`, `recuperacion-real.test.tsx`, `recuperacion-limites.test.tsx`, `session.test.ts`.
 
 ## No ejecutado
 
