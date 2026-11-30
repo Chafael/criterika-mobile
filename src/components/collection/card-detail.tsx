@@ -9,6 +9,7 @@ import { radii, spacing, typography, useColors } from '@/theme';
 
 import { CardArt } from './card-art';
 import { cardStatus, stageStatus } from './card-status';
+import { EvolutionPurchase } from './evolution-purchase';
 
 type CardDetailProps = {
   detail: Exclude<CollectionDetail, { status: 'closed' }>;
@@ -108,6 +109,7 @@ function CardContent({ card }: { card: CollectionCard }) {
           </View>
         );
       })}
+      <EvolutionPurchase card={card} />
     </>
   );
 }
