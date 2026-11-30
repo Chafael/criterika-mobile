@@ -51,6 +51,8 @@ let generation = 0;
  * query must not replace it. A counter, unlike the clock, cannot tie.
  */
 let revision = 0;
+/** Grows with each query: only the latest one may write the state. */
+let reads = 0;
 const listeners = new Set<() => void>();
 
 function setState(next: EconomyState) {
@@ -85,14 +87,17 @@ export function getEconomyState(): EconomyState {
 
 /**
  * Asks the server for the current economy and progress. Concurrent calls
- * share one request, and a recent answer is reused unless `force` is set
- * (the retry button). Answers for a previous account are discarded.
+ * share one request, and a recent answer is reused. `force` (the retry
+ * button, or a confirmed purchase) needs an answer read after the call: a
+ * query already in flight may predate the change, so a new one replaces it
+ * and the older answer is discarded. Answers for a previous account are
+ * discarded too.
  */
 export function refreshEconomy(options: { force?: boolean } = {}): Promise<void> {
   syncWithSession();
   const token = currentSession()?.backend?.accessToken;
   if (state.mode !== 'live' || !token) return Promise.resolve();
-  if (inFlight) return inFlight;
+  if (inFlight && !options.force) return inFlight;
   const fresh =
     state.status === 'ready' &&
     state.receivedAt !== null &&
@@ -101,10 +106,12 @@ export function refreshEconomy(options: { force?: boolean } = {}): Promise<void>
 
   const started = generation;
   const since = revision;
+  const read = ++reads;
+  const current = () => started === generation && read === reads && state.mode === 'live';
   setState({ ...state, status: 'loading' });
-  const request = Promise.all([getEconomy(token), getProgress(token)])
+  const request: Promise<void> = Promise.all([getEconomy(token), getProgress(token)])
     .then(([economy, progress]) => {
-      if (started !== generation || state.mode !== 'live') return;
+      if (!current() || state.mode !== 'live') return;
       // An economy confirmed while this query was in flight is newer: keep it.
       if (revision !== since) {
         setState({ ...state, status: 'ready', progress, error: null });
@@ -121,7 +128,7 @@ export function refreshEconomy(options: { force?: boolean } = {}): Promise<void>
       });
     })
     .catch((error: unknown) => {
-      if (started !== generation || state.mode !== 'live') return;
+      if (!current() || state.mode !== 'live') return;
       // Report the failure over the current data, never over an older copy.
       setState({
         ...state,
@@ -130,8 +137,12 @@ export function refreshEconomy(options: { force?: boolean } = {}): Promise<void>
       });
     })
     .finally(() => {
-      if (started === generation) inFlight = null;
-    });
+      if (inFlight === request) inFlight = null;
+    })
+    // A query replaced in the same session settles with the one that replaced it.
+    .then(() =>
+      started === generation && inFlight && inFlight !== request ? inFlight : undefined,
+    );
   inFlight = request;
   return request;
 }
