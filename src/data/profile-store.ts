@@ -177,14 +177,13 @@ export function useProfile(): ProfileState {
 
 /**
  * GET /me. On a 401 it renews once with the existing session code and repeats
- * only if the same session got a new token (never for a development session).
+ * only if the same session got a new token.
  */
-async function readProfile(token: string, development: boolean, started: number) {
+async function readProfile(token: string, started: number) {
   try {
     return await getProfile(token);
   } catch (error) {
     if (!(error instanceof ProfileError) || error.code !== 'AUTHENTICATION_REQUIRED') throw error;
-    if (development) throw error;
     await restoreSession().catch(() => undefined);
     const renewed = currentSession()?.backend?.accessToken;
     if (started !== generation || !renewed || renewed === token) throw error;
@@ -216,8 +215,7 @@ export function loadProfile(options: { force?: boolean } = {}): Promise<void> {
   const id = ++queryId;
   const owner = backend.usuario.id;
   update(() => ({ status: 'loading' }));
-  const development = Boolean(currentSession()?.development);
-  const request = readProfile(backend.accessToken, development, started)
+  const request = readProfile(backend.accessToken, started)
     .then((read) => {
       if (started !== generation || id !== queryId) return;
       if (read.profile.id !== owner) throw new ProfileError('UNEXPECTED_RESPONSE');
@@ -384,7 +382,7 @@ async function attempt(intent: SaveIntent, started: number): Promise<void> {
         case 'auth':
           // The guard refused it before it ran: renew once with the existing
           // session code and resend the same intent only within the same session.
-          if (!renewed && !currentSession()?.development) {
+          if (!renewed) {
             renewed = true;
             await restoreSession().catch(() => undefined);
             if (started !== generation) return;

@@ -24,7 +24,6 @@ export type Session = {
   email: string;
   firstName: string;
   backend?: RegistrationSession;
-  development?: boolean;
 };
 
 export type SignInResult =
@@ -294,27 +293,13 @@ export async function resetPassword(password: string, token?: string, key?: stri
   resetEmail = null;
 }
 
-/** Starts the short-lived, memory-only session used by development tools. */
-export function startBackendSession(backend: RegistrationSession) {
-  if (!__DEV__) throw new Error('Development session unavailable');
-  generation += 1;
-  restoration = 'ready';
-  pending = null;
-  setSession({
-    email: backend.usuario.correo,
-    firstName: backend.usuario.nombre,
-    backend,
-    development: true,
-  });
-}
-
 export async function signOut() {
   if (signingOut) return;
   signingOut = true;
   generation += 1;
   try {
     const backend = session?.backend;
-    if (backend && !session?.development) {
+    if (backend) {
       try {
         const fresh = await refreshPlayerSession();
         if (!fresh) throw new RegistrationError('SESSION_STORAGE_ERROR');

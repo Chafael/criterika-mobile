@@ -37,6 +37,14 @@ describe('Pantalla Inicio de sesión', () => {
     ).toBeOnTheScreen();
   });
 
+  it('no ofrece abrir una sesión pegando un access token, tampoco en desarrollo', async () => {
+    expect(__DEV__).toBe(true);
+    await render(<InicioSesion />);
+
+    expect(screen.queryByLabelText('Access token de desarrollo')).not.toBeOnTheScreen();
+    expect(screen.queryByPlaceholderText('Pega el access token')).not.toBeOnTheScreen();
+  });
+
   it('con credenciales válidas va al código de acceso', async () => {
     await signInWith(mockTestEmails.active, mockPassword);
 
