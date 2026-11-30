@@ -3,6 +3,9 @@ import { act, renderRouter, screen } from 'expo-router/testing-library';
 import { resetSessionForTests, signIn, signOut, verifyAccessCode } from '@/data/session';
 import { mockPassword, mockTestEmails } from '@/mocks/session';
 
+// renderRouter loads the whole src/app tree; on a cold full run it exceeds 5 s.
+const ROUTER_TIMEOUT_MS = 30000;
+
 describe('Rutas protegidas por la sesión', () => {
   beforeEach(() => {
     resetSessionForTests();
@@ -14,7 +17,7 @@ describe('Rutas protegidas por la sesión', () => {
     expect(getPathname()).toBe('/inicio-sesion');
     expect(screen.getByRole('header', { name: 'Iniciar sesión' })).toBeOnTheScreen();
     expect(screen.queryByRole('tab', { name: 'Niveles' })).toBeNull();
-  });
+  }, ROUTER_TIMEOUT_MS);
 
   it('las pestañas aparecen al entrar y desaparecen al cerrar sesión', async () => {
     const { getPathname } = await renderRouter('./src/app', { initialUrl: '/' });
@@ -32,5 +35,5 @@ describe('Rutas protegidas por la sesión', () => {
     });
 
     expect(getPathname()).toBe('/inicio-sesion');
-  });
+  }, ROUTER_TIMEOUT_MS);
 });
