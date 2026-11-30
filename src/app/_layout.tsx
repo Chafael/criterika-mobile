@@ -89,6 +89,8 @@ export default function RootLayout() {
           <Stack.Screen name="privacidad-nueva" />
           <Stack.Screen name="privacidad-solicitud" />
           <Stack.Screen name="avatar" />
+          <Stack.Screen name="partida/[levelId]" />
+          <Stack.Screen name="historial" />
         </Stack.Protected>
         <Stack.Protected guard={session === null}>
           <Stack.Screen name="(auth)" />

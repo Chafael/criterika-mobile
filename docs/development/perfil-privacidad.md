@@ -33,7 +33,7 @@ Archivos compartidos con cambios puntuales: `src/app/_layout.tsx` (tres pantalla
 
 ## Comportamiento
 
-- **Formulario.** Tipo y alcance obligatorios; descripción de 10 a 2000 caracteres. `RECTIFICACION` exige al menos un dato (nombre, apellidos, fecha `AAAA-MM-DD` o correo) y solo ese tipo envía `rectificaciones`. `OPOSICION` y `REVOCACION` pueden marcar finalidades del Aviso de privacidad vigente; si no se pueden leer, basta la descripción. Cada error aparece junto a su campo y se borra al corregirlo. Un `422` del servidor conserva lo escrito.
+- **Formulario.** Tipo y alcance obligatorios; descripción de 10 a 2000 caracteres. `RECTIFICACION` exige al menos un dato (nombre, apellidos, fecha `AAAA-MM-DD` o correo). La fecha de nacimiento debe existir en el calendario y, con el mismo criterio del backend, su medianoche UTC no puede ser posterior al instante actual y solo ese tipo envía `rectificaciones`. `OPOSICION` y `REVOCACION` pueden marcar finalidades del Aviso de privacidad vigente; si no se pueden leer, basta la descripción. Cada error aparece junto a su campo y se borra al corregirlo. Un `422` del servidor conserva lo escrito.
 - **Idempotencia.** Mientras el resultado es incierto (red, timeout, `5xx`, `REQUEST_IN_PROGRESS`), el mismo cuerpo reutiliza la misma clave. Un cuerpo distinto o un rechazo definitivo generan una clave nueva. Un doble toque se une a la petición en curso.
 - **Límites.** `429` bloquea el reintento hasta `Retry-After` (5 s si falta). Los temporizadores se limpian al desmontar.
 - **Sesión.** Todo se liga a la sesión que inició la petición; con un `401` renueva una vez. Al cerrar sesión o cambiar de cuenta (A → B → A) se borran solicitudes, mensajes y claves pendientes, y se descartan las respuestas tardías.

@@ -80,6 +80,38 @@ describe('Formulario de solicitud de privacidad', () => {
     });
   });
 
+  describe('fecha de nacimiento con reloj controlado', () => {
+    const NOW = Date.parse('2026-11-29T18:00:00Z');
+    const birthDate = (value: string) =>
+      validateDraft(
+        draft({ type: 'RECTIFICACION', scope: 'DATOS_ESPECIFICOS', corrections: { FECHA_NACIMIENTO: value } }),
+      );
+
+    beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(NOW));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('rechaza una fecha que no existe en el calendario', () => {
+      expect(birthDate('2001-02-30')).toEqual({
+        errors: { FECHA_NACIMIENTO: 'Usa una fecha válida con el formato AAAA-MM-DD.' },
+      });
+    });
+
+    it('rechaza una fecha futura con el criterio del servidor', () => {
+      expect(birthDate('2026-11-30')).toEqual({
+        errors: { FECHA_NACIMIENTO: 'La fecha de nacimiento no puede ser futura.' },
+      });
+    });
+
+    it('acepta una fecha válida anterior, incluido el día actual en UTC', () => {
+      expect(birthDate('2001-02-28')).toMatchObject({
+        body: { rectificaciones: [{ campo: 'FECHA_NACIMIENTO', valor: '2001-02-28' }] },
+      });
+      expect(birthDate('2026-11-29')).toMatchObject({
+        body: { rectificaciones: [{ campo: 'FECHA_NACIMIENTO', valor: '2026-11-29' }] },
+      });
+    });
+  });
+
   it('solo oposición y revocación envían finalidades, sin repetirlas', () => {
     expect(
       validateDraft(

@@ -36,10 +36,18 @@ const typesWithPurposes = new Set<PrivacyRequestType>(['OPOSICION', 'REVOCACION'
 export const acceptsPurposes = (type: PrivacyRequestType | null) =>
   type !== null && typesWithPurposes.has(type);
 
-function validDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+/** UTC midnight of a real calendar date, or null. */
+function calendarDate(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
+}
+
+/** Same rule as the backend: the date's UTC midnight must not be after now. */
+function birthDateError(value: string): string | null {
+  const date = calendarDate(value);
+  if (!date) return 'Usa una fecha válida con el formato AAAA-MM-DD.';
+  return date.getTime() > Date.now() ? 'La fecha de nacimiento no puede ser futura.' : null;
 }
 
 function correctionError(field: CorrectionField, value: string): string | null {
@@ -49,7 +57,7 @@ function correctionError(field: CorrectionField, value: string): string | null {
       if (!value) return field === 'NOMBRE' ? 'Escribe el nombre correcto.' : 'Escribe los apellidos correctos.';
       return value.length > NAME_MAX ? `Usa como máximo ${NAME_MAX} caracteres.` : null;
     case 'FECHA_NACIMIENTO':
-      return validDate(value) ? null : 'Usa una fecha válida con el formato AAAA-MM-DD.';
+      return birthDateError(value);
     case 'CORREO':
       return value.length <= EMAIL_MAX && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
         ? null

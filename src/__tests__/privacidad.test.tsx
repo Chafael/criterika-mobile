@@ -203,6 +203,23 @@ describe('Perfil: centro de privacidad', () => {
     expect(router.replace).toHaveBeenCalledWith({ pathname: '/privacidad-solicitud', params: { id: 'p9' } });
   });
 
+  it('una fecha de nacimiento futura se marca junto al campo y conserva el resto', async () => {
+    await render(<PrivacidadNueva />);
+
+    await fireEvent.press(screen.getByRole('radio', { name: /Rectificación/ }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Datos específicos' }));
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Corregir Fecha de nacimiento' }));
+    await fireEvent.changeText(screen.getByLabelText('Fecha de nacimiento correcto'), '2026-11-30');
+    await fireEvent.changeText(screen.getByLabelText('Descripción'), 'Mi fecha registrada es otra.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Enviar solicitud' }));
+
+    expect(screen.getByText('La fecha de nacimiento no puede ser futura.')).toBeOnTheScreen();
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Fecha de nacimiento correcto').props.value).toBe('2026-11-30');
+    expect(screen.getByLabelText('Descripción').props.value).toBe('Mi fecha registrada es otra.');
+    expect(screen.getByRole('radio', { name: /Rectificación/ })).toBeChecked();
+  });
+
   it('un 422 del servidor conserva lo escrito para corregirlo', async () => {
     create.mockRejectedValueOnce(new EconomyError('VALIDATION_FAILED', 422));
     await render(<PrivacidadNueva />);
