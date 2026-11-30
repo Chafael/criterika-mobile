@@ -14,7 +14,8 @@ jest.mock('@/data/registration-api', () => {
   return jest.requireActual('@/data/registration-api');
 });
 
-const TOKEN = 'abcDEF0123_'.repeat(6);
+const EMAIL = 'ada@example.test';
+const CODE = '004217';
 const PASSWORD = 'Contraseña#2026';
 const MISMATCH = 'Las contraseñas no coinciden';
 
@@ -29,7 +30,8 @@ const passwordField = () => screen.getByPlaceholderText('Crea una clave segura')
 const bannerShown = (title: string) => screen.queryByText(title) !== null;
 
 async function fill(password = PASSWORD, confirmation = PASSWORD) {
-  await typeInto('Código o enlace de recuperación', TOKEN);
+  await typeInto('Correo electrónico', EMAIL);
+  await typeInto('Código de recuperación', CODE);
   await fireEvent.changeText(screen.getByPlaceholderText('Crea una clave segura'), password);
   await typeInto('Confirmar contraseña', confirmation);
 }
@@ -60,7 +62,8 @@ describe('Nueva contraseña: confirmación y reintentos', () => {
     await save();
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
-      token: TOKEN,
+      correo: EMAIL,
+      codigo: CODE,
       nuevaContrasena: PASSWORD,
     });
     expect(router.dismissTo).toHaveBeenCalledWith('/inicio-sesion');
@@ -199,7 +202,7 @@ describe('Nueva contraseña: confirmación y reintentos', () => {
     expect(passwordField()).toHaveProp('editable', true);
     expect(screen.getByRole('button', { name: 'Guardar contraseña' })).toBeEnabled();
 
-    await typeInto('Código o enlace de recuperación', `${TOKEN}A`);
+    await typeInto('Código de recuperación', '004218');
     expect(screen.queryByText('El código no es válido o venció')).toBeNull();
     await save();
 

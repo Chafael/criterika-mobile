@@ -33,9 +33,7 @@ export type SignInResult =
   | { status: 'signed-in' };
 
 export type VerifyCodeResult =
-  | { status: 'verified' }
-  | { status: 'expired' }
-  | { status: 'no-pending' };
+  { status: 'verified' } | { status: 'expired' } | { status: 'no-pending' };
 
 export type RegisterInput = {
   firstName: string;
@@ -262,32 +260,44 @@ export async function resendAccessCode(key?: string): Promise<void> {
   if (pending === current) pending = { kind: 'registration', challenge };
 }
 
-/** Sends a one-time reset link (valid for 10 minutes) to the email. */
+/**
+ * Asks for a six-digit recovery code (valid for 10 minutes) by email. The
+ * address is remembered in memory so the next screen can offer it.
+ */
 export async function requestPasswordReset(email: string, key?: string): Promise<void> {
+  resetEmail = normalizeEmail(email);
   if (registrationEnabled) {
     await authRequest('/auth/password-reset-requests', {
       key: key ?? createRegistrationKey(),
-      data: { correo: normalizeEmail(email) },
+      data: { correo: resetEmail },
     });
-    return;
   }
-  resetEmail = normalizeEmail(email);
 }
 
-/** Saves the new password for the email that asked for the reset link. */
-export async function resetPassword(password: string, token?: string, key?: string): Promise<void> {
+/** Email that asked for a recovery code, to prefill the code screen; empty when none. */
+export function recoveryEmail(): string {
+  return resetEmail ?? '';
+}
+
+/**
+ * Saves the new password with the email and the six-digit code of the recovery
+ * mail. The answer is the same for any code that is not valid.
+ */
+export async function resetPassword(
+  email: string,
+  code: string,
+  password: string,
+  key?: string,
+): Promise<void> {
+  const normalized = normalizeEmail(email);
   if (registrationEnabled) {
-    if (!token) throw new RegistrationError('CODE_INVALID');
     await authRequest('/auth/password-resets', {
       key: key ?? createRegistrationKey(),
-      data: { token, nuevaContrasena: password },
+      data: { correo: normalized, codigo: code, nuevaContrasena: password },
     });
-    return;
-  }
-  if (resetEmail) {
-    const email = resetEmail;
+  } else {
     accounts = accounts.map((account) =>
-      account.email === email ? { ...account, password } : account,
+      account.email === normalized ? { ...account, password } : account,
     );
   }
   resetEmail = null;

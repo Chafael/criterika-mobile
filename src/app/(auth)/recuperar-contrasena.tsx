@@ -115,8 +115,8 @@ export default function RecuperarContrasena() {
             styles.description,
             { color: authColors.textSecondary },
           ]}>
-          Introduce tu correo electrónico registrado y te enviaremos un enlace para restablecer tu
-          contraseña.
+          Introduce tu correo electrónico registrado y te enviaremos un código de 6 dígitos para
+          restablecer tu contraseña.
         </Text>
 
         <View style={styles.form}>
@@ -140,11 +140,11 @@ export default function RecuperarContrasena() {
             textContentType="emailAddress"
             onSubmitEditing={send}>
             <Text style={[typography.body, styles.helper, { color: authColors.textSecondary }]}>
-              Te enviaremos un enlace de un solo uso válido por 10 minutos.
+              Te enviaremos un código de 6 dígitos de un solo uso válido por 10 minutos.
             </Text>
           </TextField>
           <AuthButton
-            label={busy ? 'Enviando…' : 'Enviar enlace'}
+            label={busy ? 'Enviando…' : 'Enviar código'}
             size="large"
             height={48}
             icon={{ Icon: icons.send, width: 15.833, height: 13.333 }}
@@ -165,7 +165,7 @@ export default function RecuperarContrasena() {
               onPress={() => router.push('/nueva-contrasena')}
               style={styles.enterCode}>
               <Text style={[typography.textButton, { color: authColors.link }]}>
-                Ya tengo un código o enlace
+                Ya tengo un código
               </Text>
             </Pressable>
           )}

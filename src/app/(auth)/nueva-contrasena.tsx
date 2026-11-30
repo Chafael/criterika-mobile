@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
@@ -9,14 +9,14 @@ import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { PasswordRequirements } from '@/components/auth/password-requirements';
 import { TextField, type TextFieldProps } from '@/components/auth/text-field';
-import { isStrongPassword } from '@/data/access-rules';
+import { isStrongPassword, isValidEmail } from '@/data/access-rules';
 import {
   createRegistrationKey,
   registrationEnabled,
   RegistrationError,
   retainRegistrationKey,
 } from '@/data/registration-api';
-import { resetPassword } from '@/data/session';
+import { recoveryEmail, requestPasswordReset, resetPassword } from '@/data/session';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
 
@@ -32,40 +32,37 @@ const localAlerts = {
     title: 'Las contraseñas no coinciden',
     message: 'Escribe la misma contraseña en los dos campos.',
   },
-  token: {
+  email: {
+    tone: 'danger',
+    title: 'Revisa tu correo electrónico',
+    message: 'Escribe el correo al que pediste el código.',
+  },
+  code: {
     tone: 'danger',
     title: 'Revisa el código de recuperación',
-    message: 'Copia el código o enlace completo recibido por correo.',
+    message: 'Escribe los 6 dígitos del código recibido por correo.',
   },
 } as const satisfies Record<string, AlertContent>;
 type LocalProblem = keyof typeof localAlerts;
 
-/** Recovery token or link as the form accepts it; null when it cannot be one. */
-function recoveryTokenFrom(value: string): string | null {
-  let token = value.trim();
-  const fragment = /[#&]token=([^&]+)/.exec(token);
-  if (fragment) {
-    try {
-      token = decodeURIComponent(fragment[1]);
-    } catch {
-      return null;
-    }
-  }
-  return token.length >= 32 && token.length <= 4096 && /^[A-Za-z0-9_-]+$/.test(token)
-    ? token
-    : null;
-}
+/** The recovery code is exactly six digits; nothing is cut or completed. */
+const CODE_PATTERN = /^[0-9]{6}$/;
+
+/** Seconds before a new code can be requested (the server enforces the same minimum). */
+const RESEND_SECONDS = 60;
 
 /** First problem the form has right now. Pure: it never sends or counts anything. */
 function localProblem(
-  token: string,
+  email: string,
+  code: string,
   password: string,
   confirmation: string,
   live: boolean,
 ): LocalProblem | null {
+  if (live && !isValidEmail(email)) return 'email';
+  if (live && !CODE_PATTERN.test(code)) return 'code';
   if (!isStrongPassword(password)) return 'weak';
   if (password !== confirmation) return 'mismatch';
-  if (live && recoveryTokenFrom(token) === null) return 'token';
   return null;
 }
 
@@ -84,7 +81,8 @@ const fieldBase = {
  * Saving returns to "Inicio de sesión", as the note on the screen says.
  */
 export default function NuevaContrasena() {
-  const [token, setToken] = useState('');
+  const [email, setEmail] = useState(recoveryEmail);
+  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -102,13 +100,62 @@ export default function NuevaContrasena() {
    * discard it explicitly to change anything; no key is ever made up for an
    * edited body.
    */
-  const intent = useRef<{ key: string; token: string; password: string } | null>(null);
+  const intent = useRef<{ key: string; email: string; code: string; password: string } | null>(
+    null,
+  );
   const [uncertain, setUncertain] = useState(false);
-  const problem = localProblem(token, password, confirmation, registrationEnabled);
+  const problem = localProblem(email, code, password, confirmation, registrationEnabled);
   const banner =
     serverAlert ?? (attempted && problem && dismissed !== problem ? localAlerts[problem] : null);
 
   const goToSignIn = () => router.dismissTo('/inicio-sesion');
+
+  /** Asking for another code: its own intent, key and busy flag; a new code replaces the old one. */
+  const [cooldown, setCooldown] = useState(0);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const resendInFlight = useRef(false);
+  const resendIntent = useRef<{ key: string; email: string } | null>(null);
+  const resendBlocked = resendBusy || cooldown > 0 || busy || uncertain;
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const requestAnotherCode = async () => {
+    if (resendInFlight.current || inFlight.current || cooldown > 0 || uncertain) return;
+    if (!isValidEmail(email)) {
+      setAttempted(true);
+      setDismissed(null);
+      return;
+    }
+    if (resendIntent.current?.email !== email) {
+      resendIntent.current = { key: createRegistrationKey(), email };
+    }
+    const current = resendIntent.current;
+    resendInFlight.current = true;
+    setResendBusy(true);
+    setServerAlert(null);
+    try {
+      await requestPasswordReset(current.email, current.key);
+      resendIntent.current = null;
+      setCode('');
+      setCooldown(RESEND_SECONDS);
+      setResendNotice('Si corresponde, recibirás un código nuevo en el correo indicado.');
+    } catch (error) {
+      if (!retainRegistrationKey(error)) resendIntent.current = null;
+      setServerAlert({
+        tone: 'danger',
+        title: 'No se pudo enviar la solicitud',
+        message: 'Comprueba tu conexión e inténtalo de nuevo.',
+      });
+    } finally {
+      resendInFlight.current = false;
+      setResendBusy(false);
+    }
+  };
 
   const edited = () => {
     // Any edit makes the previous server answer stale.
@@ -136,7 +183,8 @@ export default function NuevaContrasena() {
     if (!intent.current) {
       intent.current = {
         key: registrationEnabled ? createRegistrationKey() : '',
-        token: registrationEnabled ? recoveryTokenFrom(token)! : token.trim(),
+        email,
+        code,
         password,
       };
     }
@@ -145,7 +193,7 @@ export default function NuevaContrasena() {
     inFlight.current = true;
     setBusy(true);
     try {
-      await resetPassword(current.password, current.token, current.key || undefined);
+      await resetPassword(current.email, current.code, current.password, current.key || undefined);
       intent.current = null;
       setUncertain(false);
       goToSignIn();
@@ -158,7 +206,7 @@ export default function NuevaContrasena() {
         tone: 'danger',
         title: invalid ? 'El código no es válido o venció' : 'No se pudo guardar la contraseña',
         message: invalid
-          ? 'Solicita un nuevo código de recuperación.'
+          ? 'Revisa el código o solicita uno nuevo.'
           : 'Comprueba tu conexión e inténtalo de nuevo con los mismos datos, o cambia los datos.',
       });
     } finally {
@@ -221,20 +269,69 @@ export default function NuevaContrasena() {
 
       <View style={styles.card}>
         {registrationEnabled && (
-          <TextField
-            label="Código o enlace de recuperación"
-            editable={!uncertain}
-            gap={6}
-            placeholder="Pega el código o enlace del correo"
-            value={token}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={(value) => {
-              if (inFlight.current || uncertain) return;
-              edited();
-              setToken(value);
-            }}
-          />
+          <>
+            <TextField
+              label="Correo electrónico"
+              editable={!uncertain}
+              gap={6}
+              placeholder="tu.correo@ejemplo.com"
+              value={email}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              onChangeText={(value) => {
+                if (inFlight.current || uncertain) return;
+                edited();
+                setEmail(value);
+              }}
+            />
+            <TextField
+              label="Código de recuperación"
+              editable={!uncertain}
+              gap={6}
+              placeholder="Ej. 123456"
+              value={code}
+              keyboardType="number-pad"
+              inputMode="numeric"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="one-time-code"
+              textContentType="oneTimeCode"
+              onChangeText={(value) => {
+                if (inFlight.current || uncertain) return;
+                edited();
+                // Only whitespace around a paste is dropped; digits are never cut.
+                setCode(value.replace(/\s/g, ''));
+              }}>
+              <Text style={[typography.body, { color: authColors.textSecondary }]}>
+                Son 6 dígitos y vencen a los 10 minutos.
+              </Text>
+            </TextField>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Pedir un código nuevo"
+              accessibilityState={{ disabled: resendBlocked }}
+              disabled={resendBlocked}
+              onPress={requestAnotherCode}
+              style={styles.discard}>
+              <Text
+                style={[
+                  typography.label,
+                  { color: resendBlocked ? authColors.textMuted : authColors.linkStrong },
+                ]}>
+                {cooldown > 0 ? `Pedir un código nuevo (${cooldown} s)` : 'Pedir un código nuevo'}
+              </Text>
+            </Pressable>
+            {resendNotice ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[typography.body, { color: authColors.textPrimary }]}>
+                {resendNotice}
+              </Text>
+            ) : null}
+          </>
         )}
         <TextField
           {...fieldBase}

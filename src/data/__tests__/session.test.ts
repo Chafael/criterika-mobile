@@ -96,7 +96,7 @@ describe('Sesión de prueba', () => {
 
   it('la nueva contraseña reemplaza a la anterior', async () => {
     await requestPasswordReset(mockTestEmails.active);
-    await resetPassword('Nueva#2026');
+    await resetPassword(mockTestEmails.active, '', 'Nueva#2026');
 
     await expect(signIn(mockTestEmails.active, mockPassword)).resolves.toEqual({
       status: 'invalid-credentials',
