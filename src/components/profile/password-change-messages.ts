@@ -50,4 +50,9 @@ export const signInNoticeAlerts: Record<SignInNotice, AlertContent> = {
     title: 'Tu contraseña cambió en otra solicitud',
     message: 'Inicia sesión de nuevo. Si no reconoces el cambio, recupera tu contraseña por correo.',
   },
+  'session-revoked': {
+    tone: 'normal',
+    title: 'Sesión cerrada',
+    message: 'Cerraste la sesión de este dispositivo. Inicia sesión de nuevo para seguir jugando.',
+  },
 };
