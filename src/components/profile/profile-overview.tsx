@@ -15,6 +15,7 @@ import { saveMessage } from './profile-messages';
 const refresh = () => void loadProfile({ force: true });
 const openPasswordChange = () => router.push('/cambiar-contrasena');
 const openSessions = () => router.push('/sesiones');
+const openLegalDocuments = () => router.push('/documentos');
 
 /**
  * Profile summary of the tab: identity, read-only data and the entry to the
@@ -98,6 +99,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Sesiones activas"
         subtitle="Revisa y cierra tus sesiones"
         onPress={openSessions}
+      />
+      <ActionItem
+        Icon={icons.clipboard}
+        title="Documentos legales"
+        subtitle="Términos, Aviso de privacidad y tus aceptaciones"
+        onPress={openLegalDocuments}
       />
       <ActionItem
         Icon={icons.refresh}

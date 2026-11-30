@@ -84,6 +84,7 @@ export default function RootLayout() {
           <Stack.Screen name="movimientos" />
           <Stack.Screen name="cambiar-contrasena" />
           <Stack.Screen name="sesiones" />
+          <Stack.Screen name="documentos" />
         </Stack.Protected>
         <Stack.Protected guard={session === null}>
           <Stack.Screen name="(auth)" />
