@@ -65,7 +65,8 @@ Todo corre con `fetch`, la sesión y el selector simulados. No se ejecutó en di
 Configuración:
 
 - Backend con la rama del PR #117 desplegada o local, con `PRIVACY_S3_BUCKET`, `PRIVACY_S3_PREFIX` y `AWS_REGION` configurados. Verificar antes la versión desplegada.
-- Build de desarrollo (el selector es un módulo nativo; Expo Go no basta): `npx expo run:android` o `npx expo run:ios`, con `EXPO_PUBLIC_API_URL` apuntando al backend.
+- Build de desarrollo: `npx expo run:android` o `npx expo run:ios`, con `EXPO_PUBLIC_API_URL` apuntando al backend. Según la documentación de SDK 58, `expo-image-picker` está incluido en Expo Go, así que el flujo de selección y carga se puede probar ahí. Pero las opciones del plugin en `app.json` (`cameraPermission: false`, `microphonePermission: false` y el texto de fotos en iOS) requieren un binario nuevo: en Expo Go no se aplican, por lo que la aceptación de permisos se hace solo en el build de desarrollo. Registrar en el resultado en cuál de los dos se probó.
+- Timeout y cancelación cubren también la lectura del cuerpo: si las cabeceras llegan y la imagen o el JSON se detienen, la solicitud se corta a los 15 s; cambiar de medio o de cuenta cancela la descarga en curso.
 - Dos cuentas ficticias de jugador, A y B, sin avatar. En la galería del dispositivo: una foto JPEG con ubicación GPS, un PNG con transparencia, una imagen de más de 5 MB y un GIF.
 
 Pasos y resultado esperado:
