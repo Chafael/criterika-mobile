@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import Theme from '@/assets/icons/activity/cross-theme.svg';
 import Progress from '@/assets/icons/activity/cross-progress.svg';
@@ -15,10 +15,11 @@ import {
   checkCrossword,
   clueCells,
   cluesAt,
-  type CrosswordClue,
+  type CrosswordGuide,
   type CrosswordLetters,
 } from '@/data/crossword';
 import { cellKey } from '@/data/puzzle-grid';
+import type { LiveGame } from '@/data/live-game';
 import { crossword } from '@/mocks/crossword';
 import { colors, radii, spacing, typography } from '@/theme';
 
@@ -27,48 +28,93 @@ const brown = '#885100';
 const green = '#536515';
 const danger = '#8E2A1E';
 const keys = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
-const board = Array.from({ length: crossword.rows }, (_, row) =>
-  Array.from({ length: crossword.columns }, (_, col) => {
-    const cell = { row, col };
-    return { cell, clues: cluesAt(crossword.clues, cell) };
-  }),
-);
+const demoClues: CrosswordGuide[] = crossword.clues.map((clue) => ({
+  id: clue.id,
+  direction: clue.direction,
+  start: clue.start,
+  label: clue.label,
+  definition: clue.definition,
+  length: clue.answer.length,
+}));
 
 export function CrosswordGame({
   wide,
   execution,
   onOutcome,
+  remote,
 }: {
   wide: boolean;
   execution: number;
   onOutcome: (result: ActivityOutcome) => void;
+  remote?: LiveGame<'CRUCIGRAMA'>;
 }) {
-  const [clue, setClue] = useState(crossword.clues[0]);
+  const liveBoard = remote?.board;
+  const guides = useMemo<CrosswordGuide[]>(
+    () =>
+      liveBoard
+        ? liveBoard.clues.map((item) => ({
+            id: item.id,
+            direction: item.orientacion === 'HORIZONTAL' ? 'horizontal' : 'vertical',
+            start: { row: item.inicio.fila, col: item.inicio.columna },
+            definition: item.pista,
+            label: item.pista,
+            length: item.longitud,
+          }))
+        : demoClues,
+    [liveBoard],
+  );
+  const board = useMemo(() => {
+    const rows = liveBoard?.grid.length ?? crossword.rows;
+    const columns = liveBoard?.grid[0].length ?? crossword.columns;
+    return Array.from({ length: rows }, (_, row) =>
+      Array.from({ length: columns }, (_, col) => {
+        const cell = { row, col };
+        return { cell, clues: liveBoard?.grid[row][col] === '#' ? [] : cluesAt(guides, cell) };
+      }),
+    );
+  }, [guides, liveBoard]);
+  const [clueId, setClue] = useState(guides[0].id);
+  const clue = guides.find((guide) => guide.id === clueId) ?? guides[0];
   const [active, setActive] = useState(clue.start);
   const [letters, setLetters] = useState<CrosswordLetters>({});
   const [checks, setChecks] = useState(0);
   const [checked, setChecked] = useState(false);
   const [finished, setFinished] = useState(false);
-  const score = checkCrossword(crossword.clues, letters);
+  const wrong = remote?.feedback?.wrongWords ?? [];
+  const score = remote
+    ? {
+        complete: true,
+        solved: guides.filter(({ id }) => !wrong.includes(id)).map(({ id }) => id),
+        incorrect: new Set(
+          guides
+            .filter(({ id }) => wrong.includes(id))
+            .flatMap((guide) => clueCells(guide).map(cellKey)),
+        ),
+      }
+    : checkCrossword(crossword.clues, letters);
+  const showScore = checked && (!remote || remote.feedback !== null);
+  const locked = finished || remote?.blocked;
   const path = clueCells(clue).map(cellKey);
   const current = path.indexOf(cellKey(active));
-  const alternate = crossword.clues.find((candidate) => candidate.direction !== clue.direction);
+  const alternate = guides.find((candidate) => candidate.direction !== clue.direction);
+  const labelFor = (item: CrosswordGuide) =>
+    liveBoard?.clues.find(({ id }) => id === item.id)?.numero ?? item.id;
 
-  function choose(next: CrosswordClue, cell = next.start) {
-    if (finished) return;
-    setClue(next);
+  function choose(next: CrosswordGuide, cell = next.start) {
+    if (locked) return;
+    setClue(next.id);
     setActive(cell);
   }
 
   function enter(letter: string) {
-    if (finished) return;
+    if (locked) return;
     setLetters({ ...letters, [cellKey(active)]: letter });
     setActive(clueCells(clue)[current + 1] ?? active);
     setChecked(false);
   }
 
   function erase() {
-    if (finished) return;
+    if (locked) return;
     const target = letters[cellKey(active)] ? active : (clueCells(clue)[current - 1] ?? active);
     setLetters({ ...letters, [cellKey(target)]: '' });
     setActive(target);
@@ -76,7 +122,20 @@ export function CrosswordGame({
   }
 
   function check() {
-    if (!score.complete || checked || finished) return;
+    if (!score.complete || showScore || locked) return;
+    if (remote) {
+      setChecked(true);
+      remote.submit({
+        tipo: 'CRUCIGRAMA',
+        respuestas: guides.map((guide) => ({
+          palabraId: guide.id,
+          texto: clueCells(guide)
+            .map((cell) => letters[cellKey(cell)] ?? '')
+            .join(''),
+        })),
+      });
+      return;
+    }
     const nextCheck = checks + 1;
     setChecks(nextCheck);
     setChecked(true);
@@ -94,20 +153,19 @@ export function CrosswordGame({
           Pistas de la sesión
         </Text>
       </View>
-      {crossword.clues.map((item) => (
+      {guides.map((item) => (
         <Pressable
           key={item.id}
           accessibilityRole="button"
-          accessibilityLabel={`Pista ${item.id}, ${item.label}`}
-          accessibilityState={{ selected: item.id === clue.id, disabled: finished }}
-          disabled={finished}
+          accessibilityLabel={`Pista ${labelFor(item)}, ${item.label}`}
+          accessibilityState={{ selected: item.id === clue.id, disabled: locked }}
+          disabled={locked}
           onPress={() => choose(item)}
           style={[styles.clueCard, item.id === clue.id && styles.clueSelected]}>
-          <Text style={[typography.captionBold, styles.clueTag]}>{item.id}</Text>
+          <Text style={[typography.captionBold, styles.clueTag]}>{labelFor(item)}</Text>
           <View style={styles.copy}>
             <Text style={[typography.captionBold, styles.green]}>
-              {item.direction === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL'} · {item.answer.length}{' '}
-              LETRAS
+              {item.direction === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL'} · {item.length} LETRAS
             </Text>
             <Text style={[typography.body, styles.ink]}>{item.definition}</Text>
           </View>
@@ -122,17 +180,23 @@ export function CrosswordGame({
         <PuzzleStatus
           execution={execution}
           maxExecutions={3}
-          limit={`Comprobaciones: ${checks} de ${crossword.maxChecks}`}
+          limit={
+            remote
+              ? `Errores: ${remote.board.checks} de ${remote.board.limit}`
+              : `Comprobaciones: ${checks} de ${crossword.maxChecks}`
+          }
         />
         <View style={styles.between}>
           <View style={[styles.inline, styles.theme]}>
             <Theme color={brown} />
-            <Text style={[typography.captionBold, styles.ink]}>Ética y Equidad</Text>
+            <Text style={[typography.captionBold, styles.ink]}>
+              {remote ? 'Crucigrama' : 'Ética y Equidad'}
+            </Text>
           </View>
           <View style={[styles.inline, styles.count]}>
             <Progress color={green} />
             <Text style={[typography.captionBold, styles.green]}>
-              {checked ? score.solved.length : 0} / {crossword.clues.length} palabras
+              {showScore ? score.solved.length : 0} / {guides.length} palabras
             </Text>
           </View>
         </View>
@@ -143,68 +207,78 @@ export function CrosswordGame({
           <View style={styles.copy}>
             <Text style={[typography.captionBold, styles.brown]}>DESAFÍO NORMATIVO</Text>
             <Text style={[typography.label, styles.ink]}>
-              Completa el crucigrama resolviendo las definiciones de principios éticos.
+              {remote?.board.instructions ??
+                'Completa el crucigrama resolviendo las definiciones de principios éticos.'}
             </Text>
           </View>
         </View>
         {wide && clues}
       </View>
       <View style={[styles.column, wide && styles.main]}>
-        <View style={styles.board}>
-          {board.map((row, rowIndex) => (
-            <View key={rowIndex} style={styles.row}>
-              {row.map(({ cell, clues: cellClues }) => {
-                const key = cellKey(cell);
-                if (!cellClues.length) return <View key={key} style={styles.space} />;
-                const start = cellClues.find((item) => cellKey(item.start) === key);
-                const selected = key === cellKey(active) && !finished;
-                const error = checked && score.incorrect.has(key);
-                const correct = checked && !error;
-                const letter = letters[key];
-                return (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Casilla fila ${cell.row + 1}, columna ${cell.col + 1}, ${letter || 'vacía'}${error ? ', incorrecta' : correct ? ', correcta' : ''}`}
-                    accessibilityState={{ selected, disabled: finished }}
-                    disabled={finished}
-                    onPress={() =>
-                      choose(cellClues.find((item) => item.id === clue.id) ?? cellClues[0], cell)
-                    }
-                    style={[
-                      styles.space,
-                      styles.cell,
-                      path.includes(key) && styles.inClue,
-                      correct && styles.correct,
-                      error && styles.wrong,
-                      selected && styles.current,
-                    ]}>
-                    {start && <Text style={styles.marker}>{start.id.slice(0, -1)}</Text>}
-                    <Text style={[typography.button, styles.ink]}>{letter}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-        </View>
+        <ScrollView
+          horizontal={!!remote}
+          scrollEnabled={!!remote}
+          contentContainerStyle={{ flexGrow: 1 }}>
+          <View style={[styles.board, remote && { minWidth: board[0].length * 34 }]}>
+            {board.map((row, rowIndex) => (
+              <View key={rowIndex} style={styles.row}>
+                {row.map(({ cell, clues: cellClues }) => {
+                  const key = cellKey(cell);
+                  if (!cellClues.length) return <View key={key} style={styles.space} />;
+                  const start = cellClues.find((item) => cellKey(item.start) === key);
+                  const selected = key === cellKey(active) && !finished;
+                  const error = showScore && score.incorrect.has(key);
+                  const correct = showScore && !error;
+                  const letter = letters[key];
+                  return (
+                    <Pressable
+                      key={key}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Casilla fila ${cell.row + 1}, columna ${cell.col + 1}, ${letter || 'vacía'}${error ? ', incorrecta' : correct ? ', correcta' : ''}`}
+                      accessibilityState={{ selected, disabled: locked }}
+                      disabled={locked}
+                      onPress={() =>
+                        choose(cellClues.find((item) => item.id === clue.id) ?? cellClues[0], cell)
+                      }
+                      style={[
+                        styles.space,
+                        styles.cell,
+                        path.includes(key) && styles.inClue,
+                        correct && styles.correct,
+                        error && styles.wrong,
+                        selected && styles.current,
+                      ]}>
+                      {start && (
+                        <Text style={styles.marker}>
+                          {remote ? labelFor(start) : start.id.slice(0, -1)}
+                        </Text>
+                      )}
+                      <Text style={[typography.button, styles.ink]}>{letter}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
         <Text style={[typography.caption, styles.hint]}>
           Toca una casilla o una pista para escribir letras.
         </Text>
         <View style={[styles.between, styles.activeClue]}>
-          <Text style={[typography.captionBold, styles.activeTag]}>{clue.id}</Text>
+          <Text style={[typography.captionBold, styles.activeTag]}>{labelFor(clue)}</Text>
           <Text numberOfLines={2} style={[typography.label, styles.copy, styles.ink]}>
             {clue.label}
           </Text>
           {alternate && (
             <Pressable
               accessibilityRole="button"
-              disabled={finished}
+              disabled={locked}
               accessibilityLabel="Girar, cambiar orientación"
               style={[styles.inline, styles.turn]}
               onPress={() =>
                 choose(
                   alternate,
-                  cluesAt(crossword.clues, active).includes(alternate) ? active : alternate.start,
+                  cluesAt(guides, active).includes(alternate) ? active : alternate.start,
                 )
               }>
               <Turn color={brown} />
@@ -214,14 +288,14 @@ export function CrosswordGame({
         </View>
         {!wide && clues}
         <View style={styles.keyboard}>
-          {keys.map((row, index) => (
+          {(remote ? [keys[0], keys[1] + 'Ñ', keys[2]] : keys).map((row, index) => (
             <View key={row} style={styles.keyRow}>
               {Array.from(row, (letter) => (
                 <Pressable
                   key={letter}
                   accessibilityRole="button"
                   accessibilityLabel={`Letra ${letter}`}
-                  disabled={finished}
+                  disabled={locked}
                   onPress={() => enter(letter)}
                   style={styles.key}>
                   <Text style={[typography.button, styles.ink]}>{letter}</Text>
@@ -231,7 +305,7 @@ export function CrosswordGame({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Borrar letra"
-                  disabled={finished}
+                  disabled={locked}
                   onPress={erase}
                   style={[styles.key, styles.delete]}>
                   <Delete color={palette.textPrimary} />
@@ -240,18 +314,18 @@ export function CrosswordGame({
             </View>
           ))}
         </View>
-        {checked && score.incorrect.size > 0 ? (
+        {showScore && score.incorrect.size > 0 ? (
           <Text
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
             style={[typography.body, styles.error]}>
-            Revisa las casillas marcadas. {score.solved.length} de {crossword.clues.length} palabras
+            Revisa las casillas marcadas. {score.solved.length} de {guides.length} palabras
             correctas.
           </Text>
         ) : null}
         <PrimaryButton
           label="Comprobar"
-          disabled={!score.complete || checked || finished}
+          disabled={!score.complete || showScore || locked}
           onPress={check}
           leading={<Check color="#FFFDF8" />}
           palette={{ face: brown, shadow: '#704300', label: '#FFFDF8' }}
