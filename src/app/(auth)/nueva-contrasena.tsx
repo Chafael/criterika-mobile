@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
 import type { AlertContent } from '@/components/alert/alert-card';
@@ -21,16 +21,53 @@ import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
 
 /** Not drawn in Figma; reuse the "Aviso" danger alert (36:747). */
-const weakPasswordAlert: AlertContent = {
-  tone: 'danger',
-  title: 'Tu contraseña aún no es segura',
-  message: 'Cumple los 4 requisitos de seguridad.',
-};
-const mismatchAlert: AlertContent = {
-  tone: 'danger',
-  title: 'Las contraseñas no coinciden',
-  message: 'Escribe la misma contraseña en los dos campos.',
-};
+const localAlerts = {
+  weak: {
+    tone: 'danger',
+    title: 'Tu contraseña aún no es segura',
+    message: 'Cumple los 4 requisitos de seguridad.',
+  },
+  mismatch: {
+    tone: 'danger',
+    title: 'Las contraseñas no coinciden',
+    message: 'Escribe la misma contraseña en los dos campos.',
+  },
+  token: {
+    tone: 'danger',
+    title: 'Revisa el código de recuperación',
+    message: 'Copia el código o enlace completo recibido por correo.',
+  },
+} as const satisfies Record<string, AlertContent>;
+type LocalProblem = keyof typeof localAlerts;
+
+/** Recovery token or link as the form accepts it; null when it cannot be one. */
+function recoveryTokenFrom(value: string): string | null {
+  let token = value.trim();
+  const fragment = /[#&]token=([^&]+)/.exec(token);
+  if (fragment) {
+    try {
+      token = decodeURIComponent(fragment[1]);
+    } catch {
+      return null;
+    }
+  }
+  return token.length >= 32 && token.length <= 4096 && /^[A-Za-z0-9_-]+$/.test(token)
+    ? token
+    : null;
+}
+
+/** First problem the form has right now. Pure: it never sends or counts anything. */
+function localProblem(
+  token: string,
+  password: string,
+  confirmation: string,
+  live: boolean,
+): LocalProblem | null {
+  if (!isStrongPassword(password)) return 'weak';
+  if (password !== confirmation) return 'mismatch';
+  if (live && recoveryTokenFrom(token) === null) return 'token';
+  return null;
+}
 
 /** Both fields: 8 px radius, field fill, no leading icon, 6 px gap (1:333). */
 const fieldBase = {
@@ -52,63 +89,77 @@ export default function NuevaContrasena() {
   const [confirmation, setConfirmation] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmationVisible, setConfirmationVisible] = useState(false);
-  const [banner, setBanner] = useState<AlertContent | null>(null);
+  /** Set by the first press with a problem; from then on the problem follows the fields. */
+  const [attempted, setAttempted] = useState(false);
+  const [dismissed, setDismissed] = useState<LocalProblem | null>(null);
+  /** Result of the server on the last send (never a local validation). */
+  const [serverAlert, setServerAlert] = useState<AlertContent | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const resetKey = useRef<string | undefined>(undefined);
+  /**
+   * Intent whose result is uncertain (the connection failed after sending): its
+   * body and key stay together and are resent unchanged. The person must
+   * discard it explicitly to change anything; no key is ever made up for an
+   * edited body.
+   */
+  const intent = useRef<{ key: string; token: string; password: string } | null>(null);
+  const [uncertain, setUncertain] = useState(false);
+  const problem = localProblem(token, password, confirmation, registrationEnabled);
+  const banner =
+    serverAlert ?? (attempted && problem && dismissed !== problem ? localAlerts[problem] : null);
 
   const goToSignIn = () => router.dismissTo('/inicio-sesion');
 
+  const edited = () => {
+    // Any edit makes the previous server answer stale.
+    setServerAlert(null);
+    setDismissed(null);
+  };
+
+  const discardIntent = () => {
+    if (inFlight.current) return;
+    intent.current = null;
+    setUncertain(false);
+    setServerAlert(null);
+  };
+
   const save = async () => {
     if (inFlight.current) return;
-    if (!isStrongPassword(password)) {
-      setBanner(weakPasswordAlert);
+    // A local problem is shown, sends nothing and claims no key. An uncertain
+    // intent is resent as it was, so the fields are not read again.
+    if (!intent.current && problem) {
+      setAttempted(true);
+      setDismissed(null);
+      setServerAlert(null);
       return;
     }
-    if (password !== confirmation) {
-      setBanner(mismatchAlert);
-      return;
+    if (!intent.current) {
+      intent.current = {
+        key: registrationEnabled ? createRegistrationKey() : '',
+        token: registrationEnabled ? recoveryTokenFrom(token)! : token.trim(),
+        password,
+      };
     }
-    let recoveryToken = token.trim();
-    if (registrationEnabled) {
-      const fragment = /[#&]token=([^&]+)/.exec(recoveryToken);
-      if (fragment) {
-        try {
-          recoveryToken = decodeURIComponent(fragment[1]);
-        } catch {
-          recoveryToken = '';
-        }
-      }
-      if (
-        recoveryToken.length < 32 ||
-        recoveryToken.length > 4096 ||
-        !/^[A-Za-z0-9_-]+$/.test(recoveryToken)
-      ) {
-        setBanner({
-          tone: 'danger',
-          title: 'Revisa el código de recuperación',
-          message: 'Copia el código o enlace completo recibido por correo.',
-        });
-        return;
-      }
-    }
-    setBanner(null);
+    const current = intent.current;
+    setServerAlert(null);
     inFlight.current = true;
     setBusy(true);
     try {
-      if (registrationEnabled) resetKey.current ??= createRegistrationKey();
-      await resetPassword(password, recoveryToken, resetKey.current);
-      resetKey.current = undefined;
+      await resetPassword(current.password, current.token, current.key || undefined);
+      intent.current = null;
+      setUncertain(false);
       goToSignIn();
     } catch (error) {
-      if (!retainRegistrationKey(error)) resetKey.current = undefined;
+      const keep = retainRegistrationKey(error);
+      if (!keep) intent.current = null;
+      setUncertain(keep);
       const invalid = error instanceof RegistrationError && error.code === 'CODE_INVALID';
-      setBanner({
+      setServerAlert({
         tone: 'danger',
         title: invalid ? 'El código no es válido o venció' : 'No se pudo guardar la contraseña',
         message: invalid
           ? 'Solicita un nuevo código de recuperación.'
-          : 'Comprueba tu conexión e inténtalo de nuevo.',
+          : 'Comprueba tu conexión e inténtalo de nuevo con los mismos datos, o cambia los datos.',
       });
     } finally {
       inFlight.current = false;
@@ -119,7 +170,12 @@ export default function NuevaContrasena() {
   return (
     <AuthScreen
       paddingBottom={0}
-      overlay={<AlertBanner alert={banner} onDismiss={() => setBanner(null)} />}>
+      overlay={
+        <AlertBanner
+          alert={banner}
+          onDismiss={() => (serverAlert ? setServerAlert(null) : setDismissed(problem))}
+        />
+      }>
       <View style={styles.topBar}>
         <BackButton
           accessibilityLabel="Volver a Inicio de sesión"
@@ -167,21 +223,23 @@ export default function NuevaContrasena() {
         {registrationEnabled && (
           <TextField
             label="Código o enlace de recuperación"
+            editable={!uncertain}
             gap={6}
             placeholder="Pega el código o enlace del correo"
             value={token}
             autoCapitalize="none"
             autoCorrect={false}
             onChangeText={(value) => {
-              if (inFlight.current) return;
+              if (inFlight.current || uncertain) return;
+              edited();
               setToken(value);
-              resetKey.current = undefined;
             }}
           />
         )}
         <TextField
           {...fieldBase}
           label="Nueva contraseña"
+          editable={!uncertain}
           trailingAction={{
             Icon: icons.eye,
             width: 18.333,
@@ -194,9 +252,9 @@ export default function NuevaContrasena() {
           placeholder="Crea una clave segura"
           value={password}
           onChangeText={(value) => {
-            if (inFlight.current) return;
+            if (inFlight.current || uncertain) return;
+            edited();
             setPassword(value);
-            resetKey.current = undefined;
           }}
           secureTextEntry={!passwordVisible}>
           <PasswordRequirements password={password} />
@@ -204,6 +262,7 @@ export default function NuevaContrasena() {
         <TextField
           {...fieldBase}
           label="Confirmar contraseña"
+          editable={!uncertain}
           style={styles.confirmation}
           trailingAction={{
             Icon: icons.eye,
@@ -216,7 +275,11 @@ export default function NuevaContrasena() {
           }}
           placeholder="Repite la contraseña"
           value={confirmation}
-          onChangeText={setConfirmation}
+          onChangeText={(value) => {
+            if (inFlight.current || uncertain) return;
+            edited();
+            setConfirmation(value);
+          }}
           secureTextEntry={!confirmationVisible}
           onSubmitEditing={save}
         />
@@ -236,7 +299,7 @@ export default function NuevaContrasena() {
         </View>
 
         <AuthButton
-          label={busy ? 'Guardando…' : 'Guardar contraseña'}
+          label={busy ? 'Guardando…' : uncertain ? 'Reintentar' : 'Guardar contraseña'}
           size="medium"
           height={52}
           icon={{ Icon: icons.shieldCheck, width: 13.333, height: 16.667 }}
@@ -245,6 +308,19 @@ export default function NuevaContrasena() {
           disabled={busy}
           style={styles.submit}
         />
+        {uncertain ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cambiar los datos"
+            accessibilityHint="Descarta el intento pendiente para editar el código o la contraseña"
+            disabled={busy}
+            onPress={discardIntent}
+            style={styles.discard}>
+            <Text style={[typography.label, { color: authColors.linkStrong }]}>
+              Cambiar los datos
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </AuthScreen>
   );
@@ -318,4 +394,5 @@ const styles = StyleSheet.create({
   bold: { fontFamily: typography.label.fontFamily },
   /** The label sits 2 px low: 18 px top and 14 px bottom padding (1:375). */
   submit: { paddingTop: 4 },
+  discard: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

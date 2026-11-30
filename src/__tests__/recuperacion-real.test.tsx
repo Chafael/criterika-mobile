@@ -67,7 +67,7 @@ describe('Recuperación mediante API', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('Crea una clave segura'), 'Contraseña#2026');
     await fireEvent.changeText(screen.getByLabelText('Confirmar contraseña'), 'Contraseña#2026');
     await fireEvent.press(screen.getByRole('button', { name: 'Guardar contraseña' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Guardar contraseña' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
     const [url, init] = fetcher.mock.calls[1];
     expect(url).toBe('https://api.example.test/api/v1/auth/password-resets');
     expect(JSON.parse(init!.body as string)).toEqual({ token, nuevaContrasena: 'Contraseña#2026' });
