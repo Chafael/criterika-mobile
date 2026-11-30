@@ -11,14 +11,20 @@ export type CrosswordClue = {
 
 export type CrosswordLetters = Record<string, string>;
 
-export function clueCells(clue: CrosswordClue): GridCell[] {
-  return Array.from(clue.answer, (_, index) => ({
-    row: clue.start.row + (clue.direction === 'vertical' ? index : 0),
-    col: clue.start.col + (clue.direction === 'horizontal' ? index : 0),
-  }));
+export type CrosswordGuide = Omit<CrosswordClue, 'answer'> & { length: number };
+type ClueGeometry = CrosswordClue | CrosswordGuide;
+
+export function clueCells(clue: ClueGeometry): GridCell[] {
+  return Array.from(
+    { length: 'answer' in clue ? clue.answer.length : clue.length },
+    (_, index) => ({
+      row: clue.start.row + (clue.direction === 'vertical' ? index : 0),
+      col: clue.start.col + (clue.direction === 'horizontal' ? index : 0),
+    }),
+  );
 }
 
-export function cluesAt(clues: CrosswordClue[], cell: GridCell) {
+export function cluesAt<T extends ClueGeometry>(clues: T[], cell: GridCell) {
   const key = cellKey(cell);
   return clues.filter((clue) => clueCells(clue).some((candidate) => cellKey(candidate) === key));
 }

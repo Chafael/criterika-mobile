@@ -46,6 +46,12 @@ export function LiveLevelPreview({ sessionId, levelId }: { sessionId: string; le
           Incluye una carta al aprobar por primera vez.
         </Text>
       )}
+      {preview && (preview.canStart || preview.hasActiveAttempt) && (
+        <PrimaryButton
+          label={preview.hasActiveAttempt ? 'Ver intento en curso' : 'Ir al nivel'}
+          onPress={() => router.replace({ pathname: '/partida/[levelId]', params: { levelId } })}
+        />
+      )}
     </View>
   );
 
