@@ -110,10 +110,13 @@ describe('Registro con API', () => {
     }
     await press('Crear cuenta');
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.queryByRole('checkbox', { name: /Consiento/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Leer Términos y condiciones' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Leer Aviso de privacidad' })).toBeOnTheScreen();
     for (const name of [
       'Acepto los Términos y condiciones de Criterika',
       'Reconozco que se presentó el Aviso de privacidad',
-      'Consiento: Gestionar la cuenta (necesaria)',
     ]) {
       const checkbox = screen.getByRole('checkbox', { name });
       expect(checkbox).not.toBeChecked();
