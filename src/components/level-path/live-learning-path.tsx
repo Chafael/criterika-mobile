@@ -21,6 +21,9 @@ export function LiveLearningPath({ sessionId }: { sessionId: string }) {
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={styles.content}>
+      <View style={styles.inset}>
+        <PrimaryButton label="Historial de intentos" onPress={() => router.push('/historial')} />
+      </View>
       {state.status === 'loading' && (
         <ActivityIndicator accessibilityLabel="Cargando camino" color={colors.primary} />
       )}
