@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
@@ -8,6 +8,7 @@ import { AuthButton } from '@/components/auth/auth-button';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { BackButton } from '@/components/auth/back-button';
 import { PasswordRequirements } from '@/components/auth/password-requirements';
+import { retryWaitSeconds, useRetryWait } from '@/components/auth/retry-wait';
 import { TextField, type TextFieldProps } from '@/components/auth/text-field';
 import { isStrongPassword, isValidEmail } from '@/data/access-rules';
 import {
@@ -50,6 +51,15 @@ const CODE_PATTERN = /^[0-9]{6}$/;
 
 /** Seconds before a new code can be requested (the server enforces the same minimum). */
 const RESEND_SECONDS = 60;
+
+/** Shown for a 429; the wait itself is in the button label. */
+function rateLimitAlert(seconds: number): AlertContent {
+  return {
+    tone: 'danger',
+    title: 'Demasiados intentos',
+    message: `Espera ${seconds} segundos antes de intentarlo de nuevo.`,
+  };
+}
 
 /** First problem the form has right now. Pure: it never sends or counts anything. */
 function localProblem(
@@ -111,21 +121,17 @@ export default function NuevaContrasena() {
   const goToSignIn = () => router.dismissTo('/inicio-sesion');
 
   /** Asking for another code: its own intent, key and busy flag; a new code replaces the old one. */
-  const [cooldown, setCooldown] = useState(0);
+  const resendWait = useRetryWait();
+  const saveWait = useRetryWait();
+  const cooldown = resendWait.left;
   const [resendBusy, setResendBusy] = useState(false);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const resendInFlight = useRef(false);
   const resendIntent = useRef<{ key: string; email: string } | null>(null);
   const resendBlocked = resendBusy || cooldown > 0 || busy || uncertain;
 
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
-
   const requestAnotherCode = async () => {
-    if (resendInFlight.current || inFlight.current || cooldown > 0 || uncertain) return;
+    if (resendInFlight.current || inFlight.current || resendWait.active() || uncertain) return;
     if (!isValidEmail(email)) {
       setAttempted(true);
       setDismissed(null);
@@ -142,15 +148,21 @@ export default function NuevaContrasena() {
       await requestPasswordReset(current.email, current.key);
       resendIntent.current = null;
       setCode('');
-      setCooldown(RESEND_SECONDS);
+      resendWait.start(RESEND_SECONDS);
       setResendNotice('Si corresponde, recibirás un código nuevo en el correo indicado.');
     } catch (error) {
       if (!retainRegistrationKey(error)) resendIntent.current = null;
-      setServerAlert({
-        tone: 'danger',
-        title: 'No se pudo enviar la solicitud',
-        message: 'Comprueba tu conexión e inténtalo de nuevo.',
-      });
+      const wait = retryWaitSeconds(error);
+      if (wait) resendWait.start(wait);
+      setServerAlert(
+        error instanceof RegistrationError && error.code === 'RATE_LIMITED'
+          ? rateLimitAlert(wait)
+          : {
+              tone: 'danger',
+              title: 'No se pudo enviar la solicitud',
+              message: 'Comprueba tu conexión e inténtalo de nuevo.',
+            },
+      );
     } finally {
       resendInFlight.current = false;
       setResendBusy(false);
@@ -171,7 +183,7 @@ export default function NuevaContrasena() {
   };
 
   const save = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || saveWait.active()) return;
     // A local problem is shown, sends nothing and claims no key. An uncertain
     // intent is resent as it was, so the fields are not read again.
     if (!intent.current && problem) {
@@ -201,7 +213,13 @@ export default function NuevaContrasena() {
       const keep = retainRegistrationKey(error);
       if (!keep) intent.current = null;
       setUncertain(keep);
+      const wait = retryWaitSeconds(error);
+      if (wait) saveWait.start(wait);
       const invalid = error instanceof RegistrationError && error.code === 'CODE_INVALID';
+      if (error instanceof RegistrationError && error.code === 'RATE_LIMITED') {
+        setServerAlert(rateLimitAlert(wait));
+        return;
+      }
       setServerAlert({
         tone: 'danger',
         title: invalid ? 'El código no es válido o venció' : 'No se pudo guardar la contraseña',
@@ -396,13 +414,17 @@ export default function NuevaContrasena() {
         </View>
 
         <AuthButton
-          label={busy ? 'Guardando…' : uncertain ? 'Reintentar' : 'Guardar contraseña'}
+          label={
+            busy
+              ? 'Guardando…'
+              : `${uncertain ? 'Reintentar' : 'Guardar contraseña'}${saveWait.left > 0 ? ` (${saveWait.left} s)` : ''}`
+          }
           size="medium"
           height={52}
           icon={{ Icon: icons.shieldCheck, width: 13.333, height: 16.667 }}
           iconPosition="leading"
           onPress={save}
-          disabled={busy}
+          disabled={busy || saveWait.left > 0}
           style={styles.submit}
         />
         {uncertain ? (
