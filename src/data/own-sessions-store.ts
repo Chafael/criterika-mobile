@@ -195,6 +195,12 @@ export function listWaitSeconds(current: LiveOwnSessions, now = Date.now()): num
   return Math.ceil((current.retryAt - now) / 1000);
 }
 
+/** Seconds left before a failed revocation may be retried after a 429. */
+export function revokeWaitSeconds(revoke: RevokeState, now = Date.now()): number | undefined {
+  if (revoke.status !== 'failed' || revoke.retryAt === null || now >= revoke.retryAt) return undefined;
+  return Math.ceil((revoke.retryAt - now) / 1000);
+}
+
 /** Opens the confirmation for one listed session. Ignored while a revocation runs. */
 export function askRevokeSession(id: string) {
   if (state.mode !== 'live' || state.revoke.status === 'revoking') return;

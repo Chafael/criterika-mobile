@@ -17,6 +17,7 @@ import {
   loadMoreOwnSessions,
   openOwnSessions,
   retryOwnSessions,
+  revokeWaitSeconds,
   useOwnSessions,
   type LiveOwnSessions,
   type RevokeState,
@@ -77,7 +78,7 @@ export function OwnSessionsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.block }]}
         ListHeaderComponent={<ListHeader state={state} />}
-        ListFooterComponent={showList ? <ListFooter state={live} /> : null}
+        ListFooterComponent={showList ? <ListFooter state={live} /> : undefined}
         renderItem={({ item }) => (
           <SessionRow
             session={item}
@@ -220,10 +221,7 @@ function RevokeDialog({ revoke }: { revoke: RevokeState }) {
     return (
       <AlertDialog visible={visible} {...revokedCopy} primaryLabel="Entendido" onPrimary={cancelRevokeSession} />
     );
-  const wait =
-    revoke.retryAt !== null && Date.now() < revoke.retryAt
-      ? Math.ceil((revoke.retryAt - Date.now()) / 1000)
-      : undefined;
+  const wait = revokeWaitSeconds(revoke);
   const copy = revokeProblemCopy(revoke.problem, wait);
   if (!retryableProblems.has(revoke.problem))
     return <AlertDialog visible={visible} {...copy} primaryLabel="Entendido" onPrimary={cancelRevokeSession} />;
