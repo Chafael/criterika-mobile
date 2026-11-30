@@ -81,6 +81,8 @@ export default function RootLayout() {
             options={session?.backend ? { presentation: 'transparentModal' } : undefined}
           />
           <Stack.Screen name="movimientos" />
+          <Stack.Screen name="partida/[levelId]" />
+          <Stack.Screen name="historial" />
         </Stack.Protected>
         <Stack.Protected guard={session === null}>
           <Stack.Screen name="(auth)" />

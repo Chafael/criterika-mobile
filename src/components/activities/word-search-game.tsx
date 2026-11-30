@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import Search from '@/assets/icons/activity/word-search-task.svg';
 import Found from '@/assets/icons/activity/word-found-badge.svg';
@@ -13,42 +13,58 @@ import { PuzzleStatus } from '@/components/activities/puzzle-status';
 import { PrimaryButton } from '@/components/primary-button';
 import type { ActivityOutcome } from '@/data/activity';
 import { cellKey, forwardLine, type GridCell } from '@/data/puzzle-grid';
-import { checkWord, type SearchWord } from '@/data/word-search';
+import { checkWord } from '@/data/word-search';
+import type { LiveGame } from '@/data/live-game';
 import { wordSearch } from '@/mocks/word-search';
 import { colors, radii, spacing, typography } from '@/theme';
 
 const palette = colors.light;
-const definitions = wordSearch.words;
 
 export function WordSearchGame({
   wide,
   index,
   execution,
   onOutcome,
+  remote,
 }: {
   wide: boolean;
   index: number;
   execution: number;
   onOutcome: (result: ActivityOutcome) => void;
+  remote?: LiveGame<'SOPA_LETRAS'>;
 }) {
+  const definitions = remote
+    ? remote.board.words.map((word) => ({
+        id: word.id,
+        word: word.texto,
+        definition: word.definition,
+      }))
+    : wordSearch.words.map((word) => ({ ...word, id: word.word }));
+  const rows = remote?.board.grid ?? wordSearch.rows;
   const [selection, setSelection] = useState<GridCell[]>([]);
-  const [found, setFound] = useState<string[]>([]);
-  const [definition, setDefinition] = useState<SearchWord>(definitions[0]);
+  const [demoFound, setFound] = useState<string[]>([]);
+  const [definitionId, setDefinition] = useState<string>();
   const [feedback, setFeedback] = useState({ message: '', error: false });
+  const found = remote?.board.found ?? demoFound;
+  const definition = definitions.find((word) => word.id === definitionId) ?? definitions[0];
   const [start, end] = selection;
-  const line = start ? forwardLine(start, end ?? start) : [];
+  const lineBetween = remote
+    ? (a: GridCell, b: GridCell) =>
+        forwardLine(a, b).length ? forwardLine(a, b) : forwardLine(b, a).reverse()
+    : forwardLine;
+  const line = start ? lineBetween(start, end ?? start) : [];
   const selectedKeys = new Set(line.map(cellKey));
   const foundKeys = new Set(
-    definitions.flatMap((word) =>
+    (remote ? [] : wordSearch.words).flatMap((word) =>
       found.includes(word.word) ? forwardLine(word.start, word.end).map(cellKey) : [],
     ),
   );
-  const preview = line.map(({ row, col }) => wordSearch.rows[row][col]).join('');
+  const preview = line.map(({ row, col }) => rows[row][col]).join('');
   const complete = found.length === definitions.length;
 
   function select(cell: GridCell) {
     setFeedback({ message: '', error: false });
-    if (!start || (end && !forwardLine(start, cell).length) || cellKey(cell) === cellKey(start)) {
+    if (!start || (end && !lineBetween(start, cell).length) || cellKey(cell) === cellKey(start)) {
       setSelection(start && cellKey(cell) === cellKey(start) ? [] : [cell]);
     } else {
       setSelection([start, cell]);
@@ -61,10 +77,23 @@ export function WordSearchGame({
       return;
     }
     if (!start || !end) return;
-    const result = checkWord(definitions, found, start, end);
+    if (remote) {
+      if (line.length < 2) {
+        setFeedback({ message: 'Selecciona dos letras de la misma fila o columna.', error: true });
+        return;
+      }
+      remote.submit({
+        tipo: 'SOPA_LETRAS',
+        inicio: { fila: start.row, columna: start.col },
+        fin: { fila: end.row, columna: end.col },
+      });
+      setSelection([]);
+      return;
+    }
+    const result = checkWord(wordSearch.words, found, start, end);
     if (result.kind === 'found') {
       setFound([...found, result.target.word]);
-      setDefinition(result.target);
+      setDefinition(result.target.word);
       setFeedback({ message: `Encontraste ${result.target.word}.`, error: false });
       setSelection([]);
     } else {
@@ -88,7 +117,8 @@ export function WordSearchGame({
       <View style={styles.copy}>
         <Text style={[typography.captionBold, styles.brown]}>CONCEPTO CLAVE</Text>
         <Text style={[typography.label, styles.ink]}>
-          {definition.word}: {definition.definition}
+          {definition.word}
+          {definition.definition ? `: ${definition.definition}` : ''}
         </Text>
       </View>
     </View>
@@ -116,11 +146,13 @@ export function WordSearchGame({
           </View>
           <View style={styles.copy}>
             <Text accessibilityRole="header" style={[typography.title, styles.ink]}>
-              Encuentra en la cuadrícula los términos clave sobre sesgo y equidad
+              {remote
+                ? 'Encuentra los términos de la actividad'
+                : 'Encuentra en la cuadrícula los términos clave sobre sesgo y equidad'}
             </Text>
             <Text style={[typography.body, styles.ink]}>
-              Toca las letras en orden o selecciona la inicial y final para marcar cada concepto
-              ético.
+              {remote?.board.instructions ??
+                'Toca las letras en orden o selecciona la inicial y final para marcar cada concepto ético.'}
             </Text>
           </View>
         </View>
@@ -133,13 +165,13 @@ export function WordSearchGame({
           </View>
           <View style={styles.words}>
             {definitions.map((word) => {
-              const solved = found.includes(word.word);
+              const solved = found.includes(word.id);
               return (
                 <Pressable
-                  key={word.word}
+                  key={word.id}
                   accessibilityRole="button"
                   accessibilityLabel={`Definición de ${word.word}${solved ? ', resuelta' : ''}`}
-                  onPress={() => setDefinition(word)}
+                  onPress={() => setDefinition(word.id)}
                   style={[styles.word, solved && styles.wordDone]}>
                   {solved ? (
                     <Done color="#536515" />
@@ -172,39 +204,44 @@ export function WordSearchGame({
             </View>
             {preview ? <Text style={[typography.label, styles.preview]}>{preview}</Text> : null}
           </View>
-          <View style={styles.grid}>
-            {wordSearch.rows.map((letters, row) => (
-              <View style={styles.row} key={row}>
-                {Array.from(letters, (letter, col) => {
-                  const key = cellKey({ row, col });
-                  const selected = selectedKeys.has(key);
-                  const matched = foundKeys.has(key);
-                  return (
-                    <Pressable
-                      key={col}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${letter}, fila ${row + 1}, columna ${col + 1}${matched ? ', encontrada' : ''}`}
-                      accessibilityState={{ selected, disabled: complete }}
-                      disabled={complete}
-                      onPress={() => select({ row, col })}
-                      style={[
-                        styles.cell,
-                        matched && styles.cellFound,
-                        selected && styles.cellSelected,
-                      ]}>
-                      <Text
+          <ScrollView
+            horizontal={!!remote}
+            scrollEnabled={!!remote}
+            contentContainerStyle={{ flexGrow: 1 }}>
+            <View style={[styles.grid, remote && { minWidth: rows[0].length * 36 }]}>
+              {rows.map((letters, row) => (
+                <View style={styles.row} key={row}>
+                  {Array.from(letters, (letter, col) => {
+                    const key = cellKey({ row, col });
+                    const selected = selectedKeys.has(key);
+                    const matched = foundKeys.has(key);
+                    return (
+                      <Pressable
+                        key={col}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${letter}, fila ${row + 1}, columna ${col + 1}${matched ? ', encontrada' : ''}`}
+                        accessibilityState={{ selected, disabled: complete || remote?.blocked }}
+                        disabled={complete || remote?.blocked}
+                        onPress={() => select({ row, col })}
                         style={[
-                          typography.button,
-                          matched && !selected ? styles.green : styles.ink,
+                          styles.cell,
+                          matched && styles.cellFound,
+                          selected && styles.cellSelected,
                         ]}>
-                        {letter}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
+                        <Text
+                          style={[
+                            typography.button,
+                            matched && !selected ? styles.green : styles.ink,
+                          ]}>
+                          {letter}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
           <View style={styles.selection}>
             <Info color="#885100" />
             <Text style={[typography.caption, styles.ink]}>
@@ -236,7 +273,7 @@ export function WordSearchGame({
         ) : null}
         <PrimaryButton
           label={complete ? 'Ver resultado' : 'Comprobar palabra'}
-          disabled={!complete && selection.length < 2}
+          disabled={remote?.blocked || (!complete && selection.length < 2)}
           onPress={check}
           leading={<Check color={palette.onPrimary} />}
         />
