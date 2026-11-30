@@ -2,7 +2,12 @@ import { useSyncExternalStore } from 'react';
 
 import { invalidateCollection } from '@/data/collection-store';
 import { EconomyError } from '@/data/economy-api';
-import { applyServerEconomy, refreshEconomy } from '@/data/economy-store';
+import {
+  applyServerEconomy,
+  economyRevision,
+  getEconomyState,
+  refreshEconomy,
+} from '@/data/economy-store';
 import {
   classifyPurchaseFailure,
   purchaseEvolution,
@@ -25,6 +30,9 @@ export type EvolutionIntent = {
   retryAt?: number;
 };
 
+/** Reading the current economy and progress after a confirmed purchase. */
+export type EvolutionBalance = 'refreshing' | 'current' | 'failed';
+
 export type EvolutionPurchaseState =
   | { status: 'idle' }
   /** Request in flight. Buttons stay disabled. */
@@ -33,7 +41,17 @@ export type EvolutionPurchaseState =
   | { status: 'uncertain'; intent: EvolutionIntent; error: EconomyError }
   /** Refused before the purchase ran (rate limit, session): retry later with the same key. */
   | { status: 'waiting'; intent: EvolutionIntent; error: EconomyError }
-  | { status: 'confirmed'; receipt: EvolutionPurchase; replayed: boolean }
+  /**
+   * The purchase happened. The receipt is immutable and keeps the economy of
+   * that moment (a replay repeats it): `balance` says whether the shared
+   * economy was read again after it. A failed read never reopens the purchase.
+   */
+  | {
+      status: 'confirmed';
+      receipt: EvolutionPurchase;
+      replayed: boolean;
+      balance: EvolutionBalance;
+    }
   | { status: 'rejected'; cardId: string; etapa: number; error: EconomyError };
 
 export type EvolutionShopState = { purchase: EvolutionPurchaseState };
@@ -111,6 +129,15 @@ export function evolutionRetryWaitMs(intent: EvolutionIntent | null, now = Date.
   return intent?.retryAt === undefined ? 0 : Math.max(0, intent.retryAt - now);
 }
 
+/** Reads the current economy and progress after a confirmed purchase. */
+async function reconcile(started: number): Promise<void> {
+  await refreshEconomy({ force: true });
+  if (started !== generation || state.purchase.status !== 'confirmed') return;
+  const economy = getEconomyState();
+  const read = economy.mode === 'live' && economy.status === 'ready';
+  setPurchase({ ...state.purchase, balance: read ? 'current' : 'failed' });
+}
+
 async function attempt(intent: EvolutionIntent, started: number): Promise<void> {
   for (let retry = 0; ; retry++) {
     const backend = currentSession()?.backend;
@@ -125,6 +152,7 @@ async function attempt(intent: EvolutionIntent, started: number): Promise<void> 
     }
     const previous = state.purchase.status === 'submitting' ? state.purchase.error : null;
     setPurchase({ status: 'submitting', intent, error: previous });
+    const since = economyRevision();
     try {
       const { receipt, replayed } = await purchaseEvolution(
         backend.accessToken,
@@ -133,11 +161,14 @@ async function attempt(intent: EvolutionIntent, started: number): Promise<void> 
         intent.key,
       );
       if (started !== generation) return;
-      setPurchase({ status: 'confirmed', receipt, replayed });
-      // Only a confirmed receipt moves the shared economy; the collection is
-      // read again from the server through its common refresh point.
-      applyServerEconomy(receipt.economia, intent.accountId);
+      setPurchase({ status: 'confirmed', receipt, replayed, balance: 'refreshing' });
+      // A first answer is the newest economy, unless another one was applied
+      // while it was in flight. A replay repeats the economy of the original
+      // purchase, which may be older than the current one: never applied.
+      if (!replayed) applyServerEconomy(receipt.economia, intent.accountId, { since });
       void invalidateCollection();
+      // Economy and progress are then read again from the server.
+      await reconcile(started);
       return;
     } catch (caught) {
       if (started !== generation) return;
@@ -199,6 +230,19 @@ export function resumeEvolutionPurchase(): Promise<void> {
   syncWithSession();
   const open = openEvolutionIntent();
   return open ? submit(open) : Promise.resolve();
+}
+
+/**
+ * Reads the balance again after a confirmed purchase whose first read failed.
+ * Never sends the purchase again.
+ */
+export function refreshEvolutionBalance(): Promise<void> {
+  syncWithSession();
+  if (state.purchase.status !== 'confirmed' || state.purchase.balance === 'refreshing') {
+    return Promise.resolve();
+  }
+  setPurchase({ ...state.purchase, balance: 'refreshing' });
+  return reconcile(generation);
 }
 
 /** Closes a confirmed or rejected result. An open intent is kept. */

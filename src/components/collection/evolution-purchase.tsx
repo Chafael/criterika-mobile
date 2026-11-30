@@ -17,6 +17,7 @@ import {
   buyEvolution,
   dismissEvolutionResult,
   openEvolutionIntent,
+  refreshEvolutionBalance,
   resumeEvolutionPurchase,
   useEvolutionShop,
 } from '@/data/evolution-shop-store';
@@ -53,6 +54,7 @@ export function EvolutionPurchase({ card }: { card: CollectionCard }) {
     label: string;
     disabled?: boolean;
     onPress: () => void;
+    secondary?: { label: string; onPress: () => void };
   } | null => {
     switch (purchase.status) {
       case 'uncertain':
@@ -69,13 +71,18 @@ export function EvolutionPurchase({ card }: { card: CollectionCard }) {
           onPress: () => void resumeEvolutionPurchase(),
         };
       case 'confirmed':
-        return purchase.receipt.cartaId === card.id
-          ? {
-              copy: evolutionConfirmedCopy(purchase.receipt),
-              label: 'Entendido',
-              onPress: dismissEvolutionResult,
-            }
-          : null;
+        if (purchase.receipt.cartaId !== card.id) return null;
+        return {
+          copy: evolutionConfirmedCopy(purchase.receipt, purchase.balance, gems),
+          ...(purchase.balance === 'failed'
+            ? {
+                // The purchase stays confirmed: only the balance is read again.
+                label: 'Actualizar saldo',
+                onPress: () => void refreshEvolutionBalance(),
+                secondary: { label: 'Entendido', onPress: dismissEvolutionResult },
+              }
+            : { label: 'Entendido', onPress: dismissEvolutionResult }),
+        };
       case 'rejected':
         return purchase.cardId === card.id
           ? {
@@ -101,6 +108,8 @@ export function EvolutionPurchase({ card }: { card: CollectionCard }) {
             primaryLabel={shown.label}
             primaryDisabled={shown.disabled}
             onPrimary={shown.onPress}
+            secondaryLabel={shown.secondary?.label}
+            onSecondary={shown.secondary?.onPress}
           />
         </View>
       )}

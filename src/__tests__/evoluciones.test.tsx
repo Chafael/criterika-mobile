@@ -93,10 +93,11 @@ describe('Evoluciones en el detalle de la colección', () => {
     expect(screen.getByRole('button', { name: 'Enviando compra' })).toBeDisabled();
 
     detail.mockResolvedValue(sampleEvolutionReceipt.carta);
+    jest.mocked(getEconomy).mockResolvedValue({ ...shopEconomy, gemas: 300 });
     await act(async () => answer.resolve({ receipt: sampleEvolutionReceipt, replayed: false }));
 
     expect(await screen.findByText('Evolución desbloqueada')).toBeOnTheScreen();
-    expect(screen.getByText(/Ahora tienes 300 gemas/)).toBeOnTheScreen();
+    expect(await screen.findByText(/por 150 gemas\. Ahora tienes 300 gemas/)).toBeOnTheScreen();
     expect(
       await screen.findByRole('button', { name: 'Desbloquear etapa 2 por 300 gemas' }),
     ).toBeOnTheScreen();
@@ -121,6 +122,33 @@ describe('Evoluciones en el detalle de la colección', () => {
 
     expect(buy.mock.calls.map(([, , , key]) => key)).toEqual(['key-1', 'key-1']);
     expect(await screen.findByText('Evolución desbloqueada')).toBeOnTheScreen();
+  });
+
+  it('un replay con relectura fallida no presenta el saldo del comprobante como actual', async () => {
+    buy
+      .mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'))
+      .mockResolvedValueOnce({ receipt: sampleEvolutionReceipt, replayed: true });
+    await openEvolvableCard();
+    await fireEvent.press(screen.getByRole('button', unlock));
+    await act(async () => fireEvent.press(screen.getByRole('button', confirm)));
+    await screen.findByText('Confirmando tu compra');
+
+    jest.mocked(getEconomy).mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
+    await act(
+      async () =>
+        await fireEvent.press(screen.getByRole('button', { name: 'Reintentar compra pendiente' })),
+    );
+
+    expect(await screen.findByText(/no pudimos actualizar tu saldo/)).toBeOnTheScreen();
+    expect(screen.queryByText(/Ahora tienes/)).toBeNull();
+
+    jest.mocked(getEconomy).mockResolvedValue({ ...shopEconomy, gemas: 800 });
+    await act(
+      async () => await fireEvent.press(screen.getByRole('button', { name: 'Actualizar saldo' })),
+    );
+
+    expect(await screen.findByText(/Ahora tienes 800 gemas/)).toBeOnTheScreen();
+    expect(buy).toHaveBeenCalledTimes(2);
   });
 
   it('saldo insuficiente muestra el mensaje del contrato y no acredita nada', async () => {

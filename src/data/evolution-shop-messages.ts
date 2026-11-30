@@ -1,6 +1,7 @@
 import type { AlertContent } from '@/components/alert/alert-card';
 import type { EconomyError } from '@/data/economy-api';
 import type { EvolutionPurchase } from '@/data/evolution-shop-api';
+import type { EvolutionBalance } from '@/data/evolution-shop-store';
 
 export function evolutionConfirmationCopy(
   stage: { etapa: number; costoGemas: number },
@@ -14,11 +15,24 @@ export function evolutionConfirmationCopy(
   };
 }
 
-export function evolutionConfirmedCopy(receipt: EvolutionPurchase): AlertContent {
-  return {
-    title: 'Evolución desbloqueada',
-    message: `Desbloqueaste la etapa ${receipt.etapa} de ${receipt.carta.nombre}. Ahora tienes ${receipt.economia.gemas} gemas.`,
-  };
+/**
+ * The receipt says what was bought and spent. The balance is only stated
+ * when it comes from a read made after the purchase (`gems`, with `current`):
+ * the receipt keeps the economy of the purchase moment, which a replay repeats.
+ */
+export function evolutionConfirmedCopy(
+  receipt: EvolutionPurchase,
+  balance: EvolutionBalance,
+  gems: number | null,
+): AlertContent {
+  const bought = `Desbloqueaste la etapa ${receipt.etapa} de ${receipt.carta.nombre} por ${receipt.gemasGastadas} gemas.`;
+  const after =
+    balance === 'current' && gems !== null
+      ? `Ahora tienes ${gems} gemas.`
+      : balance === 'failed'
+        ? 'La compra está confirmada, pero no pudimos actualizar tu saldo.'
+        : 'Estamos actualizando tu saldo.';
+  return { title: 'Evolución desbloqueada', message: `${bought} ${after}` };
 }
 
 export const evolutionUncertainCopy: AlertContent = {
