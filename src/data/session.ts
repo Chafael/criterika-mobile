@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import {
+  clearPlayerSession,
   loginPlayer,
   logoutPlayer,
   refreshPlayerSession,
@@ -336,11 +337,54 @@ export async function signOut() {
   }
 }
 
+/** Why the sign-in screen opened after a password change; shown once there. */
+export type SignInNotice = 'password-changed' | 'password-unconfirmed' | 'password-conflict';
+let signInNotice: SignInNotice | null = null;
+
+export function peekSignInNotice(): SignInNotice | null {
+  return signInNotice;
+}
+
+export function clearSignInNotice() {
+  signInNotice = null;
+}
+
+/**
+ * Ends the local session of `sessionId` after a password change. When the
+ * server confirmed the change every session is already revoked, so only the
+ * local credentials and state are dropped. Otherwise the existing sign-out is
+ * tried first; if it cannot reach the server the local session is dropped
+ * anyway, because it may already be revoked. Another session is never touched.
+ */
+export async function leaveAfterPasswordChange(sessionId: string, notice: SignInNotice) {
+  if (session?.backend?.sessionId !== sessionId) return;
+  if (notice !== 'password-changed') {
+    try {
+      await signOut();
+    } catch {
+      // Falls back to the local cleanup below.
+    }
+  }
+  if (session !== null && session.backend?.sessionId !== sessionId) return;
+  generation += 1;
+  pending = null;
+  loginIntent = null;
+  try {
+    await clearPlayerSession();
+  } catch {
+    // The stored refresh token is revoked or unusable; memory is cleared below.
+  }
+  signInNotice = notice;
+  restoration = 'ready';
+  setSession(null);
+}
+
 /** Restores the initial mock state. Only for tests. */
 export function resetSessionForTests() {
   accounts = [...mockAccounts];
   pending = null;
   resetEmail = null;
+  signInNotice = null;
   setSession(null);
 }
 
