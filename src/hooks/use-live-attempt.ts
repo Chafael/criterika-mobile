@@ -75,16 +75,22 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
   const applyAttempt = useCallback(
     async (next: GameAttempt) => {
       if (!isCurrent()) return;
+      const executionChanged = active.current?.executionId !== next.executionId;
       active.current = next;
       setAttempt(next);
       setOther(null);
       if (next.status !== 'EN_CURSO') {
         setBoard(null);
+        setError(null);
         void refreshEconomy({ force: true });
         return;
       }
+      if (executionChanged) setBoard(null);
       const execution = await getExecution(sessionId, next);
-      if (isCurrent()) setBoard(execution);
+      if (isCurrent()) {
+        setBoard(execution);
+        setError(null);
+      }
     },
     [isCurrent, sessionId],
   );
@@ -93,7 +99,6 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
     (work: () => Promise<void>) => {
       if (running.current || !isCurrent() || Date.now() < cooldown.current) return;
       setBusy(true);
-      setError(null);
       const promise = Promise.resolve()
         .then(work)
         .catch((failure: unknown) => {
@@ -156,6 +161,7 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
         if (isCurrent()) {
           needsSync.current = false;
           setInitialized(true);
+          setError(null);
         }
       }),
     [isCurrent, levelId, reconcile, run, sessionId],
