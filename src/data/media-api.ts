@@ -81,15 +81,34 @@ type Send = {
 /**
  * One authenticated request whose body or answer is not JSON. Same error
  * rules as `apiRequest`; a caller's abort is ABORTED, not a network failure.
+ * The timeout and the caller's signal stay in force until `read` has consumed
+ * and parsed the body: a body that stalls after the headers is cut like a
+ * request that never answered. An already aborted signal sends nothing.
  */
-async function send(path: string, token: string, request: Send) {
+async function send<T>(
+  path: string,
+  token: string,
+  request: Send,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  if (request.signal?.aborted) throw new EconomyError('ABORTED');
   const url = `${apiRoot()}${path}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const forward = () => controller.abort();
-  request.signal?.addEventListener('abort', forward);
+  let cut: (error: EconomyError) => void = () => undefined;
+  // Settles only when the request is cut, so a body read that ignores the
+  // signal still cannot keep the caller waiting.
+  const stopped = new Promise<never>((_resolve, reject) => {
+    cut = reject;
+  });
+  stopped.catch(() => undefined);
+  const stop = () => {
+    controller.abort();
+    cut(new EconomyError(request.signal?.aborted ? 'ABORTED' : 'NETWORK_ERROR'));
+  };
+  const timeout = setTimeout(stop, REQUEST_TIMEOUT_MS);
+  request.signal?.addEventListener('abort', stop);
   try {
-    const response = await fetch(url, {
+    const pending = fetch(url, {
       method: request.method,
       headers: {
         Accept: request.accept,
@@ -100,8 +119,9 @@ async function send(path: string, token: string, request: Send) {
       body: request.body,
       signal: controller.signal,
     });
+    const response = await Promise.race([pending, stopped]);
     if (!response.ok) {
-      const value: unknown = await response.json().catch(() => null);
+      const value: unknown = await Promise.race([response.json().catch(() => null), stopped]);
       const code =
         isRecord(value) && typeof value.code === 'string'
           ? value.code
@@ -115,14 +135,14 @@ async function send(path: string, token: string, request: Send) {
           : undefined,
       );
     }
-    return response;
+    return await Promise.race([read(response), stopped]);
   } catch (error) {
-    if (error instanceof EconomyError) throw error;
     if (request.signal?.aborted) throw new EconomyError('ABORTED');
+    if (error instanceof EconomyError) throw error;
     throw new EconomyError('NETWORK_ERROR');
   } finally {
     clearTimeout(timeout);
-    request.signal?.removeEventListener('abort', forward);
+    request.signal?.removeEventListener('abort', stop);
   }
 }
 
@@ -137,24 +157,20 @@ export async function getProtectedMedia(
   signal?: AbortSignal,
 ): Promise<ProtectedMedia> {
   if (!UUID.test(mediaId)) throw new EconomyError('INVALID_REQUEST');
-  const response = await send(`/media/${mediaId}`, token, {
-    method: 'GET',
-    accept: `${IMAGE_TYPES.join(', ')}, application/problem+json`,
-    signal,
-  });
-  if (response.status !== 200) throw unexpected();
-  const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
-  const contentType = IMAGE_TYPES.find((item) => item === type);
-  if (!contentType) throw unexpected();
-  let data: Uint8Array;
-  try {
-    data = new Uint8Array(await response.arrayBuffer());
-  } catch {
-    if (signal?.aborted) throw new EconomyError('ABORTED');
-    throw new EconomyError('NETWORK_ERROR');
-  }
-  if (data.length === 0) throw unexpected();
-  return { contentType, uri: `data:${contentType};base64,${bytesToBase64(data)}` };
+  return send(
+    `/media/${mediaId}`,
+    token,
+    { method: 'GET', accept: `${IMAGE_TYPES.join(', ')}, application/problem+json`, signal },
+    async (response) => {
+      if (response.status !== 200) throw unexpected();
+      const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+      const contentType = IMAGE_TYPES.find((item) => item === type);
+      if (!contentType) throw unexpected();
+      const data = new Uint8Array(await response.arrayBuffer());
+      if (data.length === 0) throw unexpected();
+      return { contentType, uri: `data:${contentType};base64,${bytesToBase64(data)}` };
+    },
+  );
 }
 
 function parseMediaInfo(value: unknown): MediaInfo {
@@ -196,17 +212,18 @@ export async function replaceMyAvatar(
   const body = new FormData();
   // React Native reads the file from `uri`; the cast is the documented RN shape.
   body.append('archivo', input.file as unknown as Blob);
-  const response = await send('/me/avatar', token, {
-    method: 'PUT',
-    accept: 'application/json, application/problem+json',
-    body,
-    idempotencyKey: input.key,
-  });
-  if (response.status !== 200) throw unexpected();
-  const value: unknown = await response.json().catch(() => null);
-  const replayed = response.headers.get('Idempotency-Replayed') ?? 'false';
-  if (replayed !== 'true' && replayed !== 'false') throw unexpected();
-  return { media: parseMediaInfo(value), replayed: replayed === 'true' };
+  return send(
+    '/me/avatar',
+    token,
+    { method: 'PUT', accept: 'application/json, application/problem+json', body, idempotencyKey: input.key },
+    async (response) => {
+      if (response.status !== 200) throw unexpected();
+      const value: unknown = await response.json().catch(() => null);
+      const replayed = response.headers.get('Idempotency-Replayed') ?? 'false';
+      if (replayed !== 'true' && replayed !== 'false') throw unexpected();
+      return { media: parseMediaInfo(value), replayed: replayed === 'true' };
+    },
+  );
 }
 
 /** DELETE /me/avatar. Without an avatar it is also 204: the final state is the one asked for. */

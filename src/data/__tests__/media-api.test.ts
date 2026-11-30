@@ -7,6 +7,7 @@ import {
   getProtectedMedia,
   replaceMyAvatar,
 } from '@/data/media-api';
+import { deferred } from '@/test-utils/dictionary';
 
 const key = '01900000-0000-7000-8000-000000000001';
 const mediaId = '01900000-0000-7000-8000-0000000000aa';
@@ -151,6 +152,92 @@ describe('Cliente de medios protegidos y avatar', () => {
       const pending = getProtectedMedia('t', mediaId, controller.signal);
       controller.abort();
       expect((await failure(pending)).code).toBe('ABORTED');
+    });
+  });
+
+  describe('timeout y cancelación hasta consumir el cuerpo', () => {
+    const file = { uri: 'file:///cache/a.png', name: 'avatar.png', type: 'image/png' };
+
+    /** Headers arrive at once; the body read starts and never ends. */
+    function stalledBody(kind: 'arrayBuffer' | 'json', headers: Record<string, string>) {
+      const reading = deferred<void>();
+      fetcher.mockImplementation(async () => ({
+        ...response(200, undefined, headers),
+        [kind]: () => {
+          reading.resolve();
+          return new Promise(() => undefined);
+        },
+      }));
+      return reading.promise;
+    }
+
+    function trackedSignal(controller = new AbortController()) {
+      const add = jest.spyOn(controller.signal, 'addEventListener');
+      const remove = jest.spyOn(controller.signal, 'removeEventListener');
+      return { controller, add, remove };
+    }
+
+    afterEach(() => jest.useRealTimers());
+
+    it('cabeceras recibidas y cuerpo que no termina: vence el timeout', async () => {
+      jest.useFakeTimers();
+      const reading = stalledBody('arrayBuffer', { 'Content-Type': 'image/png' });
+      const result = failure(getProtectedMedia('t', mediaId));
+
+      await reading;
+      jest.advanceTimersByTime(15000);
+
+      expect((await result).code).toBe('NETWORK_ERROR');
+      expect((fetcher.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
+    });
+
+    it('cancelar mientras arrayBuffer está pendiente aborta la lectura y no entrega imagen', async () => {
+      const { controller, add, remove } = trackedSignal();
+      const reading = stalledBody('arrayBuffer', { 'Content-Type': 'image/png' });
+      const result = getProtectedMedia('t', mediaId, controller.signal);
+
+      await reading;
+      controller.abort();
+
+      expect((await failure(result)).code).toBe('ABORTED');
+      expect((fetcher.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
+      expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0][1]);
+    });
+
+    it('carga con cabeceras recibidas y JSON detenido: vence el timeout', async () => {
+      jest.useFakeTimers();
+      const reading = stalledBody('json', { 'Idempotency-Replayed': 'false' });
+      const result = failure(replaceMyAvatar('t', { key, file }));
+
+      await reading;
+      jest.advanceTimersByTime(15000);
+
+      expect((await result).code).toBe('NETWORK_ERROR');
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('una señal ya cancelada no inicia la descarga', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      expect((await failure(getProtectedMedia('t', mediaId, controller.signal))).code).toBe('ABORTED');
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('quita el listener y el temporizador al terminar bien o con error', async () => {
+      jest.useFakeTimers();
+      const ok = trackedSignal();
+      fetcher.mockResolvedValueOnce(
+        response(200, undefined, { 'Content-Type': 'image/png' }, bytes([1])),
+      );
+      await getProtectedMedia('t', mediaId, ok.controller.signal);
+      expect(ok.remove).toHaveBeenCalledWith('abort', ok.add.mock.calls[0][1]);
+      expect(jest.getTimerCount()).toBe(0);
+
+      const failed = trackedSignal();
+      fetcher.mockResolvedValueOnce(response(404, { code: 'RESOURCE_NOT_FOUND' }));
+      await failure(getProtectedMedia('t', mediaId, failed.controller.signal));
+      expect(failed.remove).toHaveBeenCalledWith('abort', failed.add.mock.calls[0][1]);
+      expect(jest.getTimerCount()).toBe(0);
     });
   });
 

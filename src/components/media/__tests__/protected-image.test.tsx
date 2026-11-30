@@ -133,4 +133,64 @@ describe('ProtectedImage', () => {
     await act(async () => slow.resolve(png('Qg==')));
     expect(screen.getByText('Iniciales')).toBeTruthy();
   });
+
+  describe('con el cliente real y el cuerpo todavía en descarga', () => {
+    const original = process.env.EXPO_PUBLIC_API_URL;
+    let fetcher: jest.SpyInstance;
+
+    /** Headers already received; the bytes arrive when `body` settles. */
+    const image = (body: Promise<ArrayBuffer>) =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Content-Type': 'image/png' }),
+        json: async () => null,
+        arrayBuffer: () => body,
+      }) as unknown as Response;
+    const signalOf = (call: number) => (fetcher.mock.calls[call][1] as RequestInit).signal;
+
+    beforeEach(() => {
+      get.mockRestore();
+      process.env.EXPO_PUBLIC_API_URL = 'https://api.example.test';
+      fetcher = jest.spyOn(globalThis, 'fetch');
+    });
+    afterEach(() => {
+      process.env.EXPO_PUBLIC_API_URL = original;
+    });
+
+    it('un cambio de medio no muestra la imagen anterior y cancela su lectura', async () => {
+      const bodyA = deferred<ArrayBuffer>();
+      fetcher.mockImplementation(async (url: string) =>
+        image(url.endsWith(A) ? bodyA.promise : Promise.resolve(new Uint8Array([66]).buffer)),
+      );
+      const { rerender } = await render(view(A));
+      await act(async () => {});
+
+      await rerender(view(B));
+      await act(async () => {});
+      await act(async () => bodyA.resolve(new Uint8Array([65]).buffer));
+
+      expect(signalOf(0)?.aborted).toBe(true);
+      expect(imageUri()).toBe('data:image/png;base64,Qg==');
+    });
+
+    it('un cambio de cuenta no muestra la imagen de la cuenta anterior', async () => {
+      const bodies = [deferred<ArrayBuffer>(), deferred<ArrayBuffer>()];
+      fetcher.mockImplementation(async () => image(bodies[fetcher.mock.calls.length - 1].promise));
+      await render(view(A));
+      await act(async () => {});
+
+      await act(async () => startSessionForTests(liveSession('beto')));
+      await act(async () => bodies[0].resolve(new Uint8Array([65]).buffer));
+
+      expect(signalOf(0)?.aborted).toBe(true);
+      expect(screen.getByText('Iniciales')).toBeTruthy();
+
+      await act(async () => bodies[1].resolve(new Uint8Array([66]).buffer));
+      expect((fetcher.mock.calls[1][1] as RequestInit).headers).toMatchObject({
+        Authorization: 'Bearer token-beto',
+      });
+      expect(imageUri()).toBe('data:image/png;base64,Qg==');
+    });
+  });
 });
