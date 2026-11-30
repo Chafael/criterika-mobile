@@ -9,6 +9,9 @@ export type RegistrationDocument = {
   version: string;
   contenidoMarkdown: string;
   finalidades: RegistrationPurpose[];
+  /** Read when the server sends them; registration does not depend on them. */
+  publicadoEn?: string;
+  requiereNuevaAceptacion?: boolean;
 };
 export type RegistrationDocuments = {
   terminos: RegistrationDocument;
@@ -118,7 +121,8 @@ export async function authRequest(
 const request = authRequest;
 
 function document(value: unknown): RegistrationDocument {
-  const { id, version, contenidoMarkdown, finalidades } = object(value);
+  const { id, version, contenidoMarkdown, finalidades, publicadoEn, requiereNuevaAceptacion } =
+    object(value);
   if (
     typeof id !== 'string' ||
     typeof version !== 'string' ||
@@ -139,7 +143,27 @@ function document(value: unknown): RegistrationDocument {
     }
     return { id, descripcion, necesaria };
   });
-  return { id, version, contenidoMarkdown, finalidades: purposes };
+  return {
+    id,
+    version,
+    contenidoMarkdown,
+    finalidades: purposes,
+    ...(typeof publicadoEn === 'string' && Number.isFinite(Date.parse(publicadoEn))
+      ? { publicadoEn }
+      : {}),
+    ...(typeof requiereNuevaAceptacion === 'boolean' ? { requiereNuevaAceptacion } : {}),
+  };
+}
+
+/** Necessary purposes of the notice being accepted; optional ones are never consented. */
+export function necessaryPurposeIds(documents: RegistrationDocuments): string[] {
+  return [
+    ...new Set(
+      documents.avisoPrivacidad.finalidades
+        .filter((purpose) => purpose.necesaria)
+        .map((purpose) => purpose.id),
+    ),
+  ];
 }
 
 export async function getRegistrationDocuments(): Promise<RegistrationDocuments> {
