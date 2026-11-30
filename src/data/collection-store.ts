@@ -32,6 +32,12 @@ export type LiveCollection = {
   detail: CollectionDetail;
   /** After a 429, no request starts before this local time. */
   retryAt: number | null;
+  /**
+   * Shown data invalidated while `retryAt` was still pending: the first page
+   * (and the open card, by id) are read again once, when the wait ends. This is
+   * not a request in flight; `status` keeps describing what is on screen.
+   */
+  refresh: { list: boolean; detailId: string | null };
 };
 
 /** `demo`: the session did not come from the server, so there is nothing to read. */
@@ -47,7 +53,10 @@ const emptyLive: LiveCollection = {
   moreError: null,
   detail: { status: 'closed' },
   retryAt: null,
+  refresh: { list: false, detailId: null },
 };
+
+const noRefresh = emptyLive.refresh;
 
 let state: CollectionState = { mode: 'demo' };
 let accountId: string | null = null;
@@ -59,6 +68,9 @@ let detailGeneration = 0;
 /** Aborts every request of the current list or detail when it becomes obsolete. */
 let listController = new AbortController();
 let detailController = new AbortController();
+/** The single deferred refresh waiting for `retryAt`; a new generation cancels it. */
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let refreshGeneration = 0;
 const listeners = new Set<() => void>();
 
 function setState(next: CollectionState) {
@@ -91,6 +103,12 @@ function newDetailScope() {
   return { request: detailGeneration, signal: detailController.signal };
 }
 
+function cancelDeferredRefresh() {
+  refreshGeneration += 1;
+  if (refreshTimer !== null) clearTimeout(refreshTimer);
+  refreshTimer = null;
+}
+
 /** Drops everything when the session ends or another account signs in. Token renewal keeps it. */
 function syncWithSession() {
   const backend = currentSession()?.backend;
@@ -98,6 +116,7 @@ function syncWithSession() {
   if (nextAccount === accountId && (state.mode === 'live') === Boolean(backend)) return;
   accountId = nextAccount;
   sessionGeneration += 1;
+  cancelDeferredRefresh();
   newListScope();
   newDetailScope();
   setState(backend ? emptyLive : { mode: 'demo' });
@@ -116,6 +135,33 @@ function rateLimited() {
 
 function retryAtFor(error: CollectionError) {
   return error.code === 'RATE_LIMITED' ? Date.now() + (error.retryAfterSeconds ?? 5) * 1000 : null;
+}
+
+/**
+ * Schedules one run of the pending refresh for when `retryAt` ends. Calling it
+ * again replaces the earlier timer, so repeated invalidations never stack loads.
+ * It only runs for the same session and is not retried if it fails again.
+ */
+function scheduleDeferredRefresh() {
+  cancelDeferredRefresh();
+  if (state.mode !== 'live' || state.retryAt === null) return;
+  const session = sessionGeneration;
+  const generation = refreshGeneration;
+  refreshTimer = setTimeout(
+    () => {
+      refreshTimer = null;
+      if (session !== sessionGeneration || generation !== refreshGeneration) return;
+      void runDeferredRefresh();
+    },
+    Math.max(0, state.retryAt - Date.now()),
+  );
+}
+
+async function runDeferredRefresh() {
+  if (state.mode !== 'live') return;
+  const { list, detailId } = state.refresh;
+  update(() => ({ refresh: noRefresh }));
+  await Promise.all([list ? loadFirstPage() : undefined, detailId ? openCard(detailId) : undefined]);
 }
 
 /**
@@ -144,7 +190,7 @@ async function loadFirstPage() {
   if (state.mode !== 'live' || rateLimited()) return;
   const session = sessionGeneration;
   const { list, signal } = newListScope();
-  update(() => ({
+  update((now) => ({
     status: 'loading',
     error: null,
     items: [],
@@ -152,6 +198,7 @@ async function loadFirstPage() {
     more: 'idle',
     moreError: null,
     retryAt: null,
+    refresh: { ...now.refresh, list: false },
   }));
   const current = () => session === sessionGeneration && list === listGeneration;
   try {
@@ -171,6 +218,13 @@ async function loadFirstPage() {
 export function ensureCollectionLoaded(): Promise<void> {
   syncWithSession();
   if (state.mode !== 'live' || state.status !== 'idle') return Promise.resolve();
+  if (rateLimited()) {
+    if (!state.refresh.list) {
+      update((now) => ({ refresh: { ...now.refresh, list: true } }));
+      scheduleDeferredRefresh();
+    }
+    return Promise.resolve();
+  }
   return loadFirstPage();
 }
 
@@ -232,7 +286,10 @@ export async function openCard(id: string): Promise<void> {
   if (state.mode !== 'live' || rateLimited()) return;
   const session = sessionGeneration;
   const { request, signal } = newDetailScope();
-  update(() => ({ detail: { status: 'loading', id } }));
+  update((now) => ({
+    detail: { status: 'loading', id },
+    refresh: { ...now.refresh, detailId: null },
+  }));
   const current = () => session === sessionGeneration && request === detailGeneration;
   try {
     const card = await withSession((token) => getCollectionCard(token, id, signal));
@@ -248,14 +305,15 @@ export async function openCard(id: string): Promise<void> {
 /** Back to the list, which keeps its results and cursor. */
 export function closeCard() {
   newDetailScope();
-  update(() => ({ detail: { status: 'closed' } }));
+  update((now) => ({ detail: { status: 'closed' }, refresh: { ...now.refresh, detailId: null } }));
 }
 
 /**
  * Common refresh point after a confirmed purchase or reward: call it only once
  * the server confirmed the effect. A list already shown is read again from the
  * first page (and the open card, if any); otherwise the next visit loads it.
- * Requests in flight from before the call are discarded.
+ * Requests in flight from before the call are discarded. During a 429 wait it
+ * keeps what is shown and refreshes once when `retryAt` ends, never earlier.
  */
 export async function invalidateCollection(): Promise<void> {
   syncWithSession();
@@ -263,26 +321,38 @@ export async function invalidateCollection(): Promise<void> {
   const detail = state.detail;
   const openId =
     detail.status === 'ready' ? detail.card.id : detail.status === 'closed' ? null : detail.id;
-  const shown = state.status !== 'idle';
+  const shown = state.status !== 'idle' || state.refresh.list;
+  cancelDeferredRefresh();
   newListScope();
   newDetailScope();
-  update(() => ({ ...emptyLive, retryAt: state.mode === 'live' ? state.retryAt : null }));
+  if (rateLimited()) {
+    update((now) => ({
+      more: now.more === 'loading' ? 'idle' : now.more,
+      refresh: { list: shown, detailId: openId },
+    }));
+    if (shown || openId) scheduleDeferredRefresh();
+    return;
+  }
+  update((now) => ({ ...emptyLive, retryAt: now.retryAt }));
   await Promise.all([shown ? loadFirstPage() : undefined, openId ? openCard(openId) : undefined]);
 }
 
 /**
- * Called when the collection view unmounts: aborts what is in flight so no
- * late answer lands. An unfinished first page loads again on the next visit.
+ * Called when the collection view unmounts: aborts what is in flight and the
+ * deferred refresh so no late answer lands. An unfinished or invalidated first
+ * page loads again on the next visit, still not before `retryAt`.
  */
 export function releaseCollection() {
   if (state.mode !== 'live') return;
-  const unfinished = state.status === 'loading';
+  cancelDeferredRefresh();
+  const unfinished = state.status === 'loading' || state.refresh.list;
   newListScope();
   newDetailScope();
   update((current) => ({
-    ...(unfinished ? { status: 'idle' as const } : {}),
+    ...(unfinished ? { status: 'idle' as const, error: null, items: [], nextCursor: null } : {}),
     more: current.more === 'loading' ? 'idle' : current.more,
     detail: { status: 'closed' },
+    refresh: noRefresh,
   }));
 }
 
@@ -299,6 +369,7 @@ export function useCollection(): CollectionState {
 export function resetCollectionForTests() {
   accountId = null;
   sessionGeneration += 1;
+  cancelDeferredRefresh();
   newListScope();
   newDetailScope();
   setState({ mode: 'demo' });

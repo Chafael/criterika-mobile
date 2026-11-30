@@ -7,7 +7,11 @@ import {
   listCollectionCards,
   type CollectionPage,
 } from '@/data/collection-api';
-import { getCollectionState, resetCollectionForTests } from '@/data/collection-store';
+import {
+  getCollectionState,
+  invalidateCollection,
+  resetCollectionForTests,
+} from '@/data/collection-store';
 import { resetSessionForTests, startSessionForTests } from '@/data/session';
 import { deferred, sampleCard, samplePage } from '@/test-utils/collection';
 import { liveSession } from '@/test-utils/economy';
@@ -208,6 +212,23 @@ describe('Colección', () => {
     await act(async () => startSessionForTests(liveSession('beto')));
 
     expect(screen.queryByText('Carta 1')).toBeNull();
+  });
+
+  it('si se invalida durante Retry-After, al terminar el plazo muestra la colección', async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    startSessionForTests(liveSession('ana'));
+    list.mockRejectedValueOnce(new CollectionError('RATE_LIMITED', 429, 30));
+    await show();
+    await act(async () => undefined);
+    expect(screen.queryByLabelText('Cargando colección')).toBeNull();
+
+    list.mockResolvedValue(samplePage([sampleCard(1)]));
+    await act(async () => invalidateCollection());
+    await act(async () => jest.advanceTimersByTimeAsync(31_000));
+
+    expect(screen.getByRole('button', { name: 'Carta 1, sin obtener' })).toBeOnTheScreen();
+    expect(list).toHaveBeenCalledTimes(2);
+    jest.clearAllTimers();
   });
 
   it('al desmontar cancela la carga en vuelo', async () => {

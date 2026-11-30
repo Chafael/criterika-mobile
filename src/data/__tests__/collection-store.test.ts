@@ -418,6 +418,152 @@ describe('Estado de la colección', () => {
     });
   });
 
+  describe('invalidación durante Retry-After', () => {
+    const limited = () => new CollectionError('RATE_LIMITED', 429, 30);
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: 1_000_000 });
+      startSessionForTests(liveSession('ana'));
+    });
+
+    afterEach(() => {
+      jest.clearAllTimers();
+    });
+
+    it('al terminar el plazo recarga la colección una sola vez', async () => {
+      list.mockRejectedValueOnce(limited());
+      await ensureCollectionLoaded();
+      list.mockResolvedValue(samplePage([sampleCard(1, { obtenida: true })]));
+
+      await invalidateCollection();
+      expect(live().status).not.toBe('idle');
+      await jest.advanceTimersByTimeAsync(30_000);
+
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(live().status).toBe('ready');
+      expect(names()).toEqual(['Carta 1']);
+    });
+
+    it('antes del plazo no consulta aunque se invalide varias veces', async () => {
+      list.mockRejectedValueOnce(limited());
+      await ensureCollectionLoaded();
+
+      await invalidateCollection();
+      await jest.advanceTimersByTimeAsync(10_000);
+      await invalidateCollection();
+      await invalidateCollection();
+      await jest.advanceTimersByTimeAsync(19_000);
+
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(live().retryAt).toBe(1_030_000);
+    });
+
+    it('repetir la invalidación durante la espera no duplica cargas', async () => {
+      list.mockRejectedValueOnce(limited());
+      await ensureCollectionLoaded();
+      list.mockResolvedValue(samplePage([sampleCard(1)]));
+
+      await invalidateCollection();
+      await invalidateCollection();
+      await invalidateCollection();
+      await jest.advanceTimersByTimeAsync(31_000);
+      await jest.advanceTimersByTimeAsync(120_000);
+
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('con el detalle abierto conserva cuál era y lo vuelve a leer al terminar el plazo', async () => {
+      list.mockResolvedValueOnce(samplePage([sampleCard(1)], 'c1'));
+      detail.mockResolvedValueOnce(sampleCard(1));
+      await ensureCollectionLoaded();
+      await openCard(sampleCard(1).id);
+      list.mockRejectedValueOnce(limited());
+      await loadMoreCards();
+      list.mockResolvedValue(samplePage([sampleCard(1, { obtenida: true })]));
+      detail.mockResolvedValueOnce(sampleCard(1, { obtenida: true }));
+
+      await invalidateCollection();
+      expect(live().detail).toEqual({ status: 'ready', card: sampleCard(1) });
+      await jest.advanceTimersByTimeAsync(30_000);
+
+      expect(detail).toHaveBeenCalledTimes(2);
+      expect(live().detail).toEqual({ status: 'ready', card: sampleCard(1, { obtenida: true }) });
+      expect(names()).toEqual(['Carta 1']);
+      expect(live().nextCursor).toBeNull();
+    });
+
+    it('si se cierra el detalle durante la espera no lo reabre y se puede abrir otra carta', async () => {
+      list.mockResolvedValueOnce(samplePage([sampleCard(1), sampleCard(2)], 'c1'));
+      detail.mockResolvedValueOnce(sampleCard(1));
+      await ensureCollectionLoaded();
+      await openCard(sampleCard(1).id);
+      list.mockRejectedValueOnce(limited());
+      await loadMoreCards();
+      list.mockResolvedValue(samplePage([sampleCard(1), sampleCard(2)], 'c2'));
+
+      await invalidateCollection();
+      closeCard();
+      await loadMoreCards();
+      await jest.advanceTimersByTimeAsync(30_000);
+
+      expect(detail).toHaveBeenCalledTimes(1);
+      expect(live().detail).toEqual({ status: 'closed' });
+      expect(live().nextCursor).toBe('c2');
+      detail.mockResolvedValueOnce(sampleCard(2));
+      await openCard(sampleCard(2).id);
+      expect(live().detail).toEqual({ status: 'ready', card: sampleCard(2) });
+    });
+
+    it('A → B → A antes del plazo no ejecuta la carga diferida de la primera A', async () => {
+      const ana = liveSession('ana');
+      list.mockRejectedValueOnce(limited());
+      await ensureCollectionLoaded();
+      await invalidateCollection();
+
+      startSessionForTests(liveSession('beto'));
+      startSessionForTests(ana);
+      await jest.advanceTimersByTimeAsync(31_000);
+
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+      expect(live()).toMatchObject({ status: 'idle', items: [], retryAt: null });
+    });
+
+    it('cerrar sesión antes del plazo cancela la carga diferida', async () => {
+      list.mockRejectedValueOnce(limited());
+      await ensureCollectionLoaded();
+      await invalidateCollection();
+
+      resetSessionForTests();
+      await jest.advanceTimersByTimeAsync(31_000);
+
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+      expect(getCollectionState()).toEqual({ mode: 'demo' });
+    });
+
+    it('al desmontar durante la espera no deja timers y la siguiente visita espera el plazo', async () => {
+      list.mockRejectedValueOnce(limited());
+      await ensureCollectionLoaded();
+      await invalidateCollection();
+
+      releaseCollection();
+      expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(list).toHaveBeenCalledTimes(1);
+
+      list.mockResolvedValue(samplePage([sampleCard(1)]));
+      await ensureCollectionLoaded();
+      await ensureCollectionLoaded();
+      expect(list).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(20_000);
+
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(names()).toEqual(['Carta 1']);
+    });
+  });
+
   it('al desmontar cancela lo que está en vuelo y vuelve a cargar en la siguiente visita', async () => {
     startSessionForTests(liveSession('ana'));
     const pending = deferred<CollectionPage>();

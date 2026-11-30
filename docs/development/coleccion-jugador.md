@@ -31,11 +31,11 @@ El cliente y el estado siguen el mismo patrón que el diccionario: `resolveApiRo
 | Carga, error de red, tiempo límite | Indicador anunciado; error con **Reintentar**. |
 | Paginación | Páginas de 20 con el `nextCursor` del servidor y el botón **Cargar más**. Nunca se descarga el catálogo completo. Un fallo conserva lo cargado y reintenta el mismo cursor. |
 | `400 INVALID_CURSOR` | No se reintenta: **Volver a cargar desde el inicio**. |
-| `401` | Renueva una vez y repite solo si la misma cuenta recibe un token nuevo. Si no, pide volver a iniciar sesión. |
+| `401` | Renueva una vez con el flujo real de sesión y repite solo si la misma cuenta recibe un token nuevo. Si no hay token nuevo, cambia la cuenta o el token renovado también se rechaza, no repite y pide volver a iniciar sesión. No existe sesión de desarrollo ni pegado de tokens. |
 | `429` | Ninguna solicitud empieza antes de `Retry-After`; el botón queda deshabilitado mientras tanto. |
 | Carta inexistente o no visible (`404`) | Mensaje y **Volver a la colección**, que conserva la lista. |
 | Cambio de cuenta (A → B → A incluido) o cierre de sesión | Se aborta lo que está en vuelo y se descarta el estado. Una respuesta tardía de A nunca puebla B. Renovar el token de la misma cuenta conserva la lista. |
-| Desmontar la vista | Se aborta lo que está en vuelo; una primera página sin terminar se vuelve a pedir en la siguiente visita. |
+| Desmontar la vista | Se aborta lo que está en vuelo y se cancela la carga diferida; una primera página sin terminar o invalidada se vuelve a pedir en la siguiente visita, nunca antes de `Retry-After`. |
 
 La respuesta se valida contra el contrato. Una carta no adquirida con `imagenBaseMediaId`, una etapa no adquirida con `imagenMediaId`, etapas fuera de orden o distintas de tres, o campos fuera de rango se tratan como `UNEXPECTED_RESPONSE` y no se muestran.
 
@@ -57,14 +57,16 @@ Cuando José habilite la ruta, `CardArt` es el único punto que debe cargar la i
 - Si la lista ya se mostró, la vuelve a pedir desde la primera página, igual que la carta abierta.
 - Si la colección no se ha abierto, no consulta nada y la primera visita la carga.
 - Descarta lo que estaba en vuelo desde antes de la llamada.
+- Si hay un `429` vigente, no borra `Retry-After` ni consulta antes del plazo. Conserva lo que se ve, recuerda si había que recargar la lista y qué carta estaba abierta (`refresh`), y programa **una sola** carga diferida para cuando termine la espera. Invalidar otra vez reemplaza esa carga en lugar de sumar otra. Si vuelve a fallar, queda el error con **Reintentar**; no hay reintentos automáticos encadenados.
+- La carga diferida se cancela al cerrar sesión, cambiar de cuenta (A → B → A incluido), invalidar de nuevo o desmontar la vista. Cerrar el detalle durante la espera evita que se vuelva a abrir.
 
 Todavía no se llama desde ningún flujo. El punto de recompensa de partidas se coordina con Uzzi sin tocar su lógica, y el de compra llega con R2.
 
 ## Pruebas
 
 - `src/data/__tests__/collection-api.test.ts`: URL, encabezados, cursor, límites, validación del contrato, imágenes ocultas, errores, 429, red, tiempo límite y cancelación.
-- `src/data/__tests__/collection-store.test.ts`: cuenta vacía y con adquisiciones, cursor, doble toque, `INVALID_CURSOR`, red, 429, 401 con renovación, detalle, 404, respuestas tardías, A → B → A, cierre de sesión, invalidación y desmontaje.
-- `src/__tests__/coleccion.test.tsx`: estados de la pantalla, ausencia de imágenes, cursor, detalle, 404, sesión vencida, cambio de cuenta y desmontaje.
+- `src/data/__tests__/collection-store.test.ts`: cuenta vacía y con adquisiciones, cursor, doble toque, `INVALID_CURSOR`, red, 429, 401 con renovación (sin token nuevo, rechazo del token renovado y cambio de cuenta al renovar), detalle, 404, respuestas tardías, A → B → A, cierre de sesión, invalidación, invalidación durante `Retry-After` con reloj controlado y desmontaje.
+- `src/__tests__/coleccion.test.tsx`: estados de la pantalla, ausencia de imágenes, cursor, detalle, 404, sesión vencida, cambio de cuenta, recuperación tras invalidar durante un `429` y desmontaje.
 
 Todo esto corre con `fetch` y la sesión simulados.
 
