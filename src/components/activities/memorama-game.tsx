@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '@/components/primary-button';
 import type { ActivityOutcome } from '@/data/activity';
-import type { GameAnswer, GameExecution } from '@/data/game-api';
+import type { GameAnswer, GameAnswerResult, GameExecution } from '@/data/game-api';
 import {
   getMemoramaOutcome,
   initialMemorama,
@@ -41,11 +41,15 @@ export function MemoramaGame({
       remote: {
         board: Extract<GameExecution, { type: 'MEMORAMA' }>;
         blocked: boolean;
+        feedback: GameAnswerResult | null;
+        clearFeedback: () => void;
         submit: (answer: GameAnswer) => void;
       };
     }
 )) {
   const [state, setState] = useState(initialMemorama);
+  const [remoteSelection, setRemoteSelection] = useState<string[]>([]);
+  const remoteSelectionRef = useRef<string[]>([]);
   const { feedback } = state;
   const outcome = content ? getMemoramaOutcome(content, state) : null;
   const deck = remote
@@ -60,6 +64,14 @@ export function MemoramaGame({
   const found = remote ? remote.board.pairs.length : state.matchedPairs.length;
   const offset = remote ? 0 : (execution - 1) % deck.length;
   const cards = [...deck.slice(offset), ...deck.slice(0, offset)];
+  const remoteFeedback =
+    remote && remote.feedback?.executionId === remote.board.id ? remote.feedback : null;
+
+  const continueRemote = () => {
+    remoteSelectionRef.current = [];
+    setRemoteSelection([]);
+    remote?.clearFeedback();
+  };
 
   const proceed = () => {
     if (outcome) {
@@ -69,7 +81,24 @@ export function MemoramaGame({
     }
   };
 
-  const notice = feedback ? (
+  const notice = remote ? (
+    remoteFeedback ? (
+      <View accessibilityLiveRegion="polite" style={styles.feedback}>
+        <View style={[styles.feedbackIcon, !remoteFeedback.correct && styles.revealMark]}>
+          {remoteFeedback.correct ? (
+            <activityIcons.Success color={palette.textSuccess} />
+          ) : (
+            <activityIcons.Limit color={palette.tabActive} />
+          )}
+        </View>
+        <Text style={[typography.body, styles.flex]}>
+          {remoteFeedback.correct
+            ? 'Pareja confirmada por el servidor.'
+            : 'Las cartas no forman pareja. Continúa para volver a cubrirlas.'}
+        </Text>
+      </View>
+    ) : null
+  ) : feedback ? (
     <View accessibilityLiveRegion="polite" style={styles.feedback}>
       <View style={[styles.feedbackIcon, feedback.kind === 'miss' && styles.revealMark]}>
         {feedback.kind === 'match' ? (
@@ -159,13 +188,18 @@ export function MemoramaGame({
             const matched = remote
               ? remote.board.pairs.some((pair) => pair.includes(card.id))
               : state.matchedPairs.includes(card.pairId);
-            const missed = feedback?.kind === 'miss' && feedback.cardIds.includes(card.id);
-            const revealed = matched || missed || state.selectedId === card.id;
+            const missed =
+              (remoteFeedback?.correct === false && remoteSelection.includes(card.id)) ||
+              (feedback?.kind === 'miss' && feedback.cardIds.includes(card.id));
+            const revealed =
+              matched || missed || state.selectedId === card.id || remoteSelection.includes(card.id);
             const kind = remote ? 'Carta' : card.kind === 'concept' ? 'Concepto' : 'Significado';
             const disabled =
               remote?.blocked ||
               matched ||
               state.selectedId === card.id ||
+              remoteSelection.includes(card.id) ||
+              remoteSelection.length >= 2 ||
               feedback?.kind === 'miss' ||
               outcome !== null;
             const Back = backs[index % backs.length];
@@ -183,14 +217,20 @@ export function MemoramaGame({
                 onPress={() => {
                   if (!remote) {
                     setState((current) => revealMemoramaCard(content, current, card));
-                  } else if (state.selectedId) {
+                  } else if (
+                    remoteSelectionRef.current.length === 1 &&
+                    !remoteSelectionRef.current.includes(card.id)
+                  ) {
+                    const pair = [...remoteSelectionRef.current, card.id];
+                    remoteSelectionRef.current = pair;
+                    setRemoteSelection(pair);
                     remote.submit({
                       tipo: 'MEMORAMA',
-                      tarjetasIds: [state.selectedId, card.id],
+                      tarjetasIds: [pair[0], pair[1]],
                     });
-                    setState(initialMemorama);
-                  } else {
-                    setState({ ...initialMemorama, selectedId: card.id });
+                  } else if (remoteSelectionRef.current.length === 0 && !remote.blocked) {
+                    remoteSelectionRef.current = [card.id];
+                    setRemoteSelection([card.id]);
                   }
                 }}
                 style={({ pressed }) => [
@@ -249,7 +289,19 @@ export function MemoramaGame({
           })}
         </View>
         {!wide ? notice : null}
-        {feedback ? (
+        {remoteFeedback ? (
+          <PrimaryButton
+            label="Continuar resolución"
+            onPress={continueRemote}
+            height={48}
+            palette={{
+              face: palette.tabActive,
+              label: palette.onSuccess,
+              shadow: palette.surfaceTrack,
+            }}
+            trailing={<activityIcons.Continue color={palette.onSuccess} />}
+          />
+        ) : feedback ? (
           <PrimaryButton
             label={outcome ? 'Ver resultado' : 'Continuar resolución'}
             onPress={proceed}

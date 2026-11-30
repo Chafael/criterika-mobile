@@ -272,7 +272,7 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
               <MemoramaGame
                 execution={playable.number}
                 wide={wide}
-                remote={{ ...inputs, board: playable }}
+                remote={{ ...inputs, board: playable, clearFeedback: flow.clearFeedback }}
               />
             )}
             {playable.type === 'SOPA_LETRAS' && (
