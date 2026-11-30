@@ -10,18 +10,19 @@ import { MascotBubble } from './mascot-bubble';
 type LevelNodeProps = {
   level: Level;
   mascotMessage?: string;
+  browse?: boolean;
   onStart?: () => void;
 };
 
 /** One level on the path: completed, active or locked (Figma 1:462–1:514). */
-export function LevelNode({ level, mascotMessage, onStart }: LevelNodeProps) {
+export function LevelNode({ level, mascotMessage, browse, onStart }: LevelNodeProps) {
   switch (level.status) {
     case 'completed':
-      return <CompletedNode level={level} onStart={level.playable ? onStart : undefined} />;
+      return <CompletedNode level={level} onStart={browse || level.playable ? onStart : undefined} />;
     case 'active':
-      return <ActiveNode level={level} mascotMessage={mascotMessage} onStart={onStart} />;
+      return <ActiveNode level={level} mascotMessage={mascotMessage} onStart={onStart} browse={browse} />;
     case 'locked':
-      return <LockedNode level={level} />;
+      return <LockedNode level={level} onOpen={browse ? onStart : undefined} />;
   }
 }
 
@@ -57,13 +58,17 @@ function CompletedNode({ level, onStart }: { level: Level; onStart?: () => void 
 }
 
 /** Locked node (1:509) and its translucent label (1:513). */
-function LockedNode({ level }: { level: Level }) {
+function LockedNode({ level, onOpen }: { level: Level; onOpen?: () => void }) {
   const colors = useColors();
+  const Container = onOpen ? Pressable : View;
 
   return (
-    <View
+    <Container
       style={styles.column}
       accessible
+      accessibilityRole={onOpen ? 'button' : undefined}
+      accessibilityHint={onOpen ? 'Abre la vista previa para conocer los requisitos.' : undefined}
+      onPress={onOpen}
       accessibilityLabel={`Nivel ${level.number}: ${level.title}. Bloqueado.`}>
       <View style={[styles.node, styles.chipShadow, { backgroundColor: colors.surfaceLocked }]}>
         <icons.lock color={colors.textSecondary} />
@@ -75,7 +80,7 @@ function LockedNode({ level }: { level: Level }) {
           </Text>
         </View>
       </View>
-    </View>
+    </Container>
   );
 }
 
@@ -87,10 +92,12 @@ function ActiveNode({
   level,
   mascotMessage,
   onStart,
+  browse,
 }: {
   level: Level;
   mascotMessage?: string;
   onStart?: () => void;
+  browse?: boolean;
 }) {
   const colors = useColors();
 
@@ -103,14 +110,14 @@ function ActiveNode({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Nivel ${level.number}: ${level.title}. Nivel actual activo.`}
-        accessibilityHint="Pulsa para comenzar."
+        accessibilityHint={browse ? 'Abre la vista previa del nivel.' : 'Pulsa para comenzar.'}
         onPress={onStart}
         style={[styles.nodeLarge, styles.activeShadow, { backgroundColor: colors.primary }]}>
         <icons.play color={colors.onActiveNode} />
         <View style={styles.startMargin}>
           <Text
             style={[typography.captionStrong, styles.startText, { color: colors.onActiveNode }]}>
-            Iniciar
+            {browse ? 'Ver nivel' : 'Iniciar'}
           </Text>
         </View>
       </Pressable>
