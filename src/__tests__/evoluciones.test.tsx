@@ -173,6 +173,20 @@ describe('Evoluciones en el detalle de la colección', () => {
     expect(screen.getByRole('button', { name: /Reintentar en \d+ s/ })).toBeDisabled();
   });
 
+  it('503 con Retry-After largo: cuenta regresiva y reintento deshabilitado, sin «Enviando compra»', async () => {
+    resetEvolutionShopForTests();
+    buy.mockRejectedValueOnce(new EconomyError('SERVER_UNAVAILABLE', 503, 3600));
+    await openEvolvableCard();
+
+    await fireEvent.press(screen.getByRole('button', unlock));
+    await act(async () => fireEvent.press(screen.getByRole('button', confirm)));
+
+    expect(await screen.findByText(/Podrás reintentar en 3600 s/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Reintentar en 3600 s' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Enviando compra' })).toBeNull();
+    expect(buy).toHaveBeenCalledTimes(1);
+  });
+
   it('al cambiar de cuenta no queda la compra de la anterior', async () => {
     buy.mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
     await openEvolvableCard();

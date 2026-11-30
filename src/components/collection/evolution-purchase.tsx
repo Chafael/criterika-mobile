@@ -56,20 +56,17 @@ export function EvolutionPurchase({ card }: { card: CollectionCard }) {
     onPress: () => void;
     secondary?: { label: string; onPress: () => void };
   } | null => {
+    // Both kept intents show the server's Retry-After the store enforces.
+    const retry = {
+      label: waitSeconds > 0 ? `Reintentar en ${waitSeconds} s` : 'Reintentar compra pendiente',
+      disabled: waitSeconds > 0,
+      onPress: () => void resumeEvolutionPurchase(),
+    };
     switch (purchase.status) {
       case 'uncertain':
-        return {
-          copy: evolutionUncertainCopy,
-          label: 'Reintentar compra pendiente',
-          onPress: () => void resumeEvolutionPurchase(),
-        };
+        return { copy: evolutionUncertainCopy(waitSeconds || undefined), ...retry };
       case 'waiting':
-        return {
-          copy: evolutionWaitingCopy(purchase.error, waitSeconds || undefined),
-          label: waitSeconds > 0 ? `Reintentar en ${waitSeconds} s` : 'Reintentar compra pendiente',
-          disabled: waitSeconds > 0,
-          onPress: () => void resumeEvolutionPurchase(),
-        };
+        return { copy: evolutionWaitingCopy(purchase.error, waitSeconds || undefined), ...retry };
       case 'confirmed':
         if (purchase.receipt.cartaId !== card.id) return null;
         return {

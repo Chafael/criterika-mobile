@@ -252,6 +252,76 @@ describe('Compra de evoluciones', () => {
     });
   });
 
+  describe('Retry-After de un resultado incierto', () => {
+    const unavailable = (seconds: number) => new EconomyError('SERVER_UNAVAILABLE', 503, seconds);
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: 1_000_000 });
+      resetEvolutionShopForTests();
+    });
+
+    it('503 con Retry-After largo: queda incierto y recuperable sin esperar dentro de la compra', async () => {
+      buy.mockRejectedValueOnce(unavailable(3600)).mockResolvedValueOnce(confirmed(true));
+      let settled = false;
+
+      void buyEvolution(cardId, 1).then(() => (settled = true));
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(true);
+      expect(purchase()).toMatchObject({
+        status: 'uncertain',
+        intent: { key: 'key-1', cardId, etapa: 1, accountId: 'ana', retryAt: 4_600_000 },
+      });
+      expect(jest.getTimerCount()).toBe(0);
+
+      await resumeEvolutionPurchase();
+      jest.setSystemTime(4_599_999);
+      await resumeEvolutionPurchase();
+      expect(buy).toHaveBeenCalledTimes(1);
+
+      jest.setSystemTime(4_600_000);
+      await resumeEvolutionPurchase();
+      expect(sentKeys()).toEqual(['key-1', 'key-1']);
+      expect(purchase()).toMatchObject({ status: 'confirmed' });
+    });
+
+    it('esperas cortas mantienen los reintentos automáticos acotados', async () => {
+      buy.mockRejectedValue(unavailable(2));
+
+      const pending = buyEvolution(cardId, 1);
+      await jest.advanceTimersByTimeAsync(1_999);
+      expect(buy).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(buy).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(10_000);
+      await pending;
+
+      expect(sentKeys()).toEqual(['key-1', 'key-1', 'key-1']);
+      expect(purchase()).toMatchObject({ status: 'uncertain', intent: { key: 'key-1' } });
+    });
+
+    it.each([
+      ['un cambio A → B → A', () => {
+        startSessionForTests(liveSession('beto'));
+        startSessionForTests(liveSession('ana'));
+      }],
+      ['un cierre de sesión', () => resetSessionForTests()],
+    ])('%s durante la espera no deja reintento tardío ni timers', async (_, change) => {
+      buy.mockRejectedValueOnce(unavailable(2)).mockResolvedValue(confirmed());
+
+      const pending = buyEvolution(cardId, 1);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(jest.getTimerCount()).toBe(1);
+      change();
+      await pending;
+
+      expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(buy).toHaveBeenCalledTimes(1);
+      expect(purchase()).toEqual({ status: 'idle' });
+    });
+  });
+
   it('sin sesión del servidor no envía nada', async () => {
     resetSessionForTests();
 

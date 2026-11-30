@@ -35,11 +35,15 @@ export function evolutionConfirmedCopy(
   return { title: 'Evolución desbloqueada', message: `${bought} ${after}` };
 }
 
-export const evolutionUncertainCopy: AlertContent = {
-  title: 'Confirmando tu compra',
-  message:
-    'No recibimos la respuesta del servidor. Reintentaremos con la misma solicitud, así que no se te cobrará dos veces.',
-};
+/** `waitSeconds`: what is left of the server's Retry-After before the same request may be sent. */
+export function evolutionUncertainCopy(waitSeconds?: number): AlertContent {
+  return {
+    title: 'Confirmando tu compra',
+    message: waitSeconds
+      ? `No recibimos la confirmación del servidor. Podrás reintentar en ${waitSeconds} s con la misma solicitud, así que no se te cobrará dos veces.`
+      : 'No recibimos la respuesta del servidor. Reintentaremos con la misma solicitud, así que no se te cobrará dos veces.',
+  };
+}
 
 /** A kept intent the server refused before running it (rate limit, session). */
 export function evolutionWaitingCopy(error: EconomyError, waitSeconds?: number): AlertContent {

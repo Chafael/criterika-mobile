@@ -58,6 +58,8 @@ export type EvolutionShopState = { purchase: EvolutionPurchaseState };
 
 /** Automatic retries of an uncertain result before asking the player to tap again. */
 let retryDelaysMs = [1000, 3000];
+/** Longest Retry-After waited automatically while the button shows "Enviando compra". */
+const MAX_AUTOMATIC_WAIT_MS = 5000;
 
 const initial: EvolutionShopState = { purchase: { status: 'idle' } };
 
@@ -86,6 +88,8 @@ function syncWithSession() {
   accountId = next;
   generation += 1;
   inFlight = null;
+  // The waiting attempt wakes up, sees the new generation and sends nothing.
+  cancelWait?.();
   setPurchase({ status: 'idle' });
 }
 
@@ -95,7 +99,21 @@ function asError(error: unknown) {
   return error instanceof EconomyError ? error : new EconomyError('UNEXPECTED_RESPONSE');
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Ends the automatic wait in progress, if any. */
+let cancelWait: (() => void) | null = null;
+
+/** An automatic wait that sign-out or an account switch ends at once. */
+function wait(ms: number) {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      cancelWait = null;
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    cancelWait = done;
+  });
+}
 
 export function getEvolutionShopState(): EvolutionShopState {
   return state;
@@ -181,16 +199,19 @@ async function attempt(intent: EvolutionIntent, started: number): Promise<void> 
         void invalidateCollection();
         return;
       }
-      if (failure === 'waiting' || retry >= retryDelaysMs.length) {
+      const delay =
+        error.retryAfterSeconds !== undefined
+          ? error.retryAfterSeconds * 1000
+          : retryDelaysMs[retry];
+      // A long Retry-After is not waited with the button on "Enviando compra":
+      // the request is over, so the intent shows its countdown and is resumed
+      // with the same key once the server allows it.
+      if (failure === 'waiting' || retry >= retryDelaysMs.length || delay > MAX_AUTOMATIC_WAIT_MS) {
         setPurchase({ status: failure, intent: withRetryAt(intent, error), error });
         return;
       }
       setPurchase({ status: 'submitting', intent, error });
-      await wait(
-        error.retryAfterSeconds !== undefined
-          ? error.retryAfterSeconds * 1000
-          : retryDelaysMs[retry],
-      );
+      await wait(delay);
     }
   }
 }
@@ -258,6 +279,7 @@ export function resetEvolutionShopForTests(options: { retryDelaysMs?: number[] }
   accountId = null;
   generation += 1;
   inFlight = null;
+  cancelWait?.();
   setPurchase({ status: 'idle' });
   syncWithSession();
 }
