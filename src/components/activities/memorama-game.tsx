@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '@/components/primary-button';
 import type { ActivityOutcome } from '@/data/activity';
+import type { GameAnswer, GameExecution } from '@/data/game-api';
 import {
   getMemoramaOutcome,
   initialMemorama,
@@ -28,23 +29,41 @@ export function MemoramaGame({
   execution,
   wide,
   onOutcome,
+  remote,
 }: {
-  content: MemoramaContent;
   execution: number;
   wide: boolean;
-  onOutcome: (outcome: ActivityOutcome) => void;
-}) {
+} & (
+  | { content: MemoramaContent; onOutcome: (outcome: ActivityOutcome) => void; remote?: never }
+  | {
+      content?: never;
+      onOutcome?: never;
+      remote: {
+        board: Extract<GameExecution, { type: 'MEMORAMA' }>;
+        blocked: boolean;
+        submit: (answer: GameAnswer) => void;
+      };
+    }
+)) {
   const [state, setState] = useState(initialMemorama);
   const { feedback } = state;
-  const outcome = getMemoramaOutcome(content, state);
-  const total = content.cards.length / 2;
-  const found = state.matchedPairs.length;
-  const offset = (execution - 1) % content.cards.length;
-  const cards = [...content.cards.slice(offset), ...content.cards.slice(0, offset)];
+  const outcome = content ? getMemoramaOutcome(content, state) : null;
+  const deck = remote
+    ? remote.board.cards.map(({ id, texto }) => ({
+        id,
+        label: texto,
+        pairId: id,
+        kind: 'concept' as const,
+      }))
+    : content.cards;
+  const total = deck.length / 2;
+  const found = remote ? remote.board.pairs.length : state.matchedPairs.length;
+  const offset = remote ? 0 : (execution - 1) % deck.length;
+  const cards = [...deck.slice(offset), ...deck.slice(0, offset)];
 
   const proceed = () => {
     if (outcome) {
-      onOutcome(outcome);
+      onOutcome?.(outcome);
     } else {
       setState((current) => ({ ...current, feedback: null }));
     }
@@ -63,7 +82,7 @@ export function MemoramaGame({
         {feedback.kind === 'match' ? (
           <>
             <Text style={[typography.captionBold, styles.successText]}>Acierto registrado: </Text>
-            {content.explanations[feedback.pairId]}
+            {content?.explanations[feedback.pairId]}
           </>
         ) : (
           'Las cartas no forman pareja. Continúa para volver a cubrirlas.'
@@ -79,13 +98,14 @@ export function MemoramaGame({
           <View style={[styles.chip, styles.execution]}>
             <activityIcons.Execution color={sheetColors.body} />
             <Text style={[typography.chip, styles.secondary]}>
-              Ejecución {execution} de {content.maxExecutions}
+              Ejecución {execution} de {content?.maxExecutions ?? 3}
             </Text>
           </View>
           <View style={[styles.chip, styles.limit]}>
             <activityIcons.Limit color={sheetColors.title} />
             <Text style={[typography.chip, styles.title]}>
-              Errores: {state.errors} de {content.errorLimit}
+              Errores: {remote?.board.errors ?? state.errors} de{' '}
+              {remote?.board.limit ?? content?.errorLimit}
             </Text>
           </View>
         </View>
@@ -107,10 +127,11 @@ export function MemoramaGame({
           </View>
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={[typography.title, styles.title]}>
-              Asocia los conceptos de equidad
+              {remote ? 'Encuentra las parejas' : 'Asocia los conceptos de equidad'}
             </Text>
             <Text style={[typography.body, styles.secondary]}>
-              Encuentra los pares entre cada concepto y su significado.
+              {remote?.board.instructions ??
+                'Encuentra los pares entre cada concepto y su significado.'}
             </Text>
           </View>
         </View>
@@ -121,23 +142,28 @@ export function MemoramaGame({
           style={styles.track}>
           <View style={[styles.fill, { width: `${(found / total) * 100}%` }]} />
         </View>
-        <View style={styles.topic}>
-          <View style={styles.flex}>
-            <Text style={[typography.overline, styles.successText]}>Equidad algorítmica</Text>
-            <Text style={[typography.button, styles.title]}>Sesgo y{'\n'}discriminación</Text>
+        {!remote && (
+          <View style={styles.topic}>
+            <View style={styles.flex}>
+              <Text style={[typography.overline, styles.successText]}>Equidad algorítmica</Text>
+              <Text style={[typography.button, styles.title]}>Sesgo y{'\n'}discriminación</Text>
+            </View>
+            <Image source={images.mascotaIdea} resizeMode="contain" style={styles.mascot} />
           </View>
-          <Image source={images.mascotaIdea} resizeMode="contain" style={styles.mascot} />
-        </View>
+        )}
         {wide ? notice : null}
       </View>
       <View style={[styles.board, wide && styles.boardWide]}>
         <View style={styles.grid}>
           {cards.map((card, index) => {
-            const matched = state.matchedPairs.includes(card.pairId);
+            const matched = remote
+              ? remote.board.pairs.some((pair) => pair.includes(card.id))
+              : state.matchedPairs.includes(card.pairId);
             const missed = feedback?.kind === 'miss' && feedback.cardIds.includes(card.id);
             const revealed = matched || missed || state.selectedId === card.id;
-            const kind = card.kind === 'concept' ? 'Concepto' : 'Significado';
+            const kind = remote ? 'Carta' : card.kind === 'concept' ? 'Concepto' : 'Significado';
             const disabled =
+              remote?.blocked ||
               matched ||
               state.selectedId === card.id ||
               feedback?.kind === 'miss' ||
@@ -154,7 +180,19 @@ export function MemoramaGame({
                 }
                 accessibilityState={{ disabled, selected: revealed }}
                 disabled={disabled}
-                onPress={() => setState((current) => revealMemoramaCard(content, current, card))}
+                onPress={() => {
+                  if (!remote) {
+                    setState((current) => revealMemoramaCard(content, current, card));
+                  } else if (state.selectedId) {
+                    remote.submit({
+                      tipo: 'MEMORAMA',
+                      tarjetasIds: [state.selectedId, card.id],
+                    });
+                    setState(initialMemorama);
+                  } else {
+                    setState({ ...initialMemorama, selectedId: card.id });
+                  }
+                }}
                 style={({ pressed }) => [
                   styles.card,
                   wide && styles.cardWide,
@@ -322,7 +360,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  cardBody: { flexGrow: 1, alignSelf: 'stretch', justifyContent: 'center', paddingHorizontal: 4 },
+  cardBody: {
+    flexGrow: 1,
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
   cardTitle: { textAlign: 'center' },
   backIcon: {
     width: 48,
