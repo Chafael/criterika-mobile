@@ -126,7 +126,9 @@ describe('Cliente de medios protegidos y avatar', () => {
       fetcher.mockResolvedValueOnce(response(401, undefined));
       expect((await failure(getProtectedMedia('t', mediaId))).code).toBe('AUTHENTICATION_REQUIRED');
 
-      fetcher.mockResolvedValueOnce(response(429, { code: 'RATE_LIMITED' }, { 'Retry-After': '7' }));
+      fetcher.mockResolvedValueOnce(
+        response(429, { code: 'RATE_LIMITED' }, { 'Retry-After': '7' }),
+      );
       expect(await failure(getProtectedMedia('t', mediaId))).toMatchObject({
         code: 'RATE_LIMITED',
         retryAfterSeconds: 7,

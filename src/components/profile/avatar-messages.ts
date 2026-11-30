@@ -37,6 +37,11 @@ export function avatarProblemMessage(problem: AvatarProblem, waitSeconds: number
   }
 }
 
+/** Whole seconds left before `retryAt`, or 0 when nothing has to be waited for. */
+export function avatarWaitSeconds(retryAt: number | null, now = Date.now()): number {
+  return retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - now) / 1000));
+}
+
 export function avatarDoneMessage(action: AvatarAction): string | null {
   if (action.status !== 'done') return null;
   return action.kind === 'upload' ? 'Guardamos tu foto de perfil.' : 'Quitamos tu foto de perfil.';

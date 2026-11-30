@@ -18,7 +18,12 @@ type ProtectedImageProps = {
  * `data:` URI decodes from memory: no address with the id or the token is
  * built, and no disk cache keeps the bytes after the account changes.
  */
-export function ProtectedImage({ mediaId, accessibilityLabel, style, fallback }: ProtectedImageProps) {
+export function ProtectedImage({
+  mediaId,
+  accessibilityLabel,
+  style,
+  fallback,
+}: ProtectedImageProps) {
   const { state, retry } = useProtectedMedia(mediaId);
   if (state.status === 'ready') {
     return (

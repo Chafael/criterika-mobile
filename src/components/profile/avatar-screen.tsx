@@ -17,7 +17,12 @@ import { useProfile } from '@/data/profile-store';
 import { useProfileOnFocus } from '@/hooks/use-profile';
 import { radii, spacing, typography, useColors } from '@/theme';
 
-import { avatarDoneMessage, avatarProblemMessage, chooseAgainProblems } from './avatar-messages';
+import {
+  avatarDoneMessage,
+  avatarProblemMessage,
+  avatarWaitSeconds,
+  chooseAgainProblems,
+} from './avatar-messages';
 import { profilePalette } from './palette';
 import { privacyStyles, ScreenHeader, useRerenderAt } from './privacy-ui';
 import { ProfileAvatar } from './profile-card';
@@ -67,7 +72,7 @@ function AvatarEditor({ profile, state }: { profile: UserProfile; state: LiveAva
   const { selection, action } = state;
   const retryAt = action.status === 'failed' ? action.retryAt : null;
   useRerenderAt(retryAt);
-  const wait = retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+  const wait = avatarWaitSeconds(retryAt);
   const busy = action.status === 'busy';
   const failed = action.status === 'failed' ? action : null;
   const chooseAgain = failed !== null && chooseAgainProblems.includes(failed.problem);
