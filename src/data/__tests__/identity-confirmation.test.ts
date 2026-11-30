@@ -1,0 +1,164 @@
+import * as securityApi from '@/data/account-security-api';
+import { EconomyError } from '@/data/economy-api';
+import {
+  cancelIdentityConfirmation,
+  getIdentityConfirmation,
+  IdentityCancelledError,
+  resetIdentityConfirmationForTests,
+  submitIdentityConfirmation,
+  withRecentIdentity,
+} from '@/data/identity-confirmation';
+import { resetSessionForTests, startSessionForTests } from '@/data/session';
+import { liveSession } from '@/test-utils/economy';
+
+let mockKeys = 0;
+jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => `key-${++mockKeys}` }));
+
+const NOW = Date.parse('2026-11-29T18:00:00Z');
+const required = () => new EconomyError('REAUTHENTICATION_REQUIRED', 403);
+const confirmed = { confirmedAt: '2026-11-29T18:00:00Z', validUntil: '2026-11-29T18:05:00Z' };
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('Confirmación de identidad reutilizable', () => {
+  let confirm: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockKeys = 0;
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    resetSessionForTests();
+    resetIdentityConfirmationForTests();
+    startSessionForTests(liveSession('ana'));
+    confirm = jest.spyOn(securityApi, 'confirmIdentity').mockResolvedValue(confirmed);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('sin REAUTHENTICATION_REQUIRED no pide nada: la vigencia la decide el servidor', async () => {
+    const operation = jest.fn().mockResolvedValue('ok');
+    await expect(withRecentIdentity('session-ana', operation)).resolves.toBe('ok');
+    expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('ante REAUTHENTICATION_REQUIRED pide confirmar y repite la misma intención una vez', async () => {
+    const operation = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('ok');
+    const running = withRecentIdentity('session-ana', operation);
+    await flush();
+
+    expect(getIdentityConfirmation()).toMatchObject({ status: 'asking', busy: false });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    await expect(running).resolves.toBe('ok');
+    expect(operation).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledWith('token-ana', { key: 'key-1', password: 'Mi contraseña 1!' });
+    expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
+  });
+
+  it('contraseña incorrecta: sigue pidiendo sin repetir la operación', async () => {
+    confirm.mockRejectedValueOnce(new EconomyError('INVALID_CREDENTIALS', 401));
+    const operation = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('ok');
+    const running = withRecentIdentity('session-ana', operation);
+    await flush();
+
+    await submitIdentityConfirmation('incorrecta 123');
+    expect(getIdentityConfirmation()).toMatchObject({ status: 'asking', problem: 'invalid' });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    await expect(running).resolves.toBe('ok');
+    // A wrong password ends its intent: the next one has its own key.
+    expect(confirm.mock.calls.map(([, input]) => input.key)).toEqual(['key-1', 'key-2']);
+  });
+
+  it('resultado incierto conserva clave y contraseña; un doble toque no envía dos veces', async () => {
+    confirm.mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
+    const running = withRecentIdentity(
+      'session-ana',
+      jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('ok'),
+    );
+    await flush();
+
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    expect(getIdentityConfirmation()).toMatchObject({ problem: 'uncertain' });
+
+    await Promise.all([
+      submitIdentityConfirmation('Mi contraseña 1!'),
+      submitIdentityConfirmation('Mi contraseña 1!'),
+    ]);
+    await running;
+    expect(confirm.mock.calls.map(([, input]) => input.key)).toEqual(['key-1', 'key-1']);
+  });
+
+  it('respeta Retry-After y no envía antes de tiempo', async () => {
+    confirm.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 20));
+    void withRecentIdentity('session-ana', jest.fn().mockRejectedValue(required())).catch(
+      () => undefined,
+    );
+    await flush();
+
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    expect(getIdentityConfirmation()).toMatchObject({ problem: 'rate-limited', retryAt: NOW + 20000 });
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    cancelIdentityConfirmation();
+  });
+
+  it('cancelar rechaza la operación sin repetirla', async () => {
+    const operation = jest.fn().mockRejectedValue(required());
+    const running = withRecentIdentity('session-ana', operation);
+    await flush();
+
+    cancelIdentityConfirmation();
+    await expect(running).rejects.toBeInstanceOf(IdentityCancelledError);
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
+  });
+
+  it('dos operaciones que esperan comparten una sola confirmación', async () => {
+    const first = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce(1);
+    const second = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce(2);
+    const both = Promise.all([
+      withRecentIdentity('session-ana', first),
+      withRecentIdentity('session-ana', second),
+    ]);
+    await flush();
+
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    await expect(both).resolves.toEqual([1, 2]);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('cambiar de cuenta cancela la confirmación pendiente y no la envía bajo otra sesión', async () => {
+    const running = withRecentIdentity('session-ana', jest.fn().mockRejectedValue(required()));
+    await flush();
+
+    startSessionForTests(liveSession('beto'));
+    await expect(running).rejects.toBeInstanceOf(IdentityCancelledError);
+    expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('si el servidor sigue exigiendo confirmación, no entra en un ciclo sin fin', async () => {
+    const operation = jest.fn().mockRejectedValue(required());
+    const running = withRecentIdentity('session-ana', operation);
+    await flush();
+    await submitIdentityConfirmation('Mi contraseña 1!');
+    await flush();
+    await submitIdentityConfirmation('Mi contraseña 1!');
+
+    await expect(running).rejects.toMatchObject({ code: 'REAUTHENTICATION_REQUIRED' });
+    expect(operation).toHaveBeenCalledTimes(3);
+  });
+
+  it('el estado nunca contiene la contraseña', async () => {
+    confirm.mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
+    void withRecentIdentity('session-ana', jest.fn().mockRejectedValue(required())).catch(
+      () => undefined,
+    );
+    await flush();
+    await submitIdentityConfirmation('Secreto muy largo 1!');
+    expect(JSON.stringify(getIdentityConfirmation())).not.toContain('Secreto');
+    cancelIdentityConfirmation();
+  });
+});
