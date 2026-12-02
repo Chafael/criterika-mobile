@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/economy/load-states';
@@ -12,6 +13,7 @@ import { ProfileCard, ProfileDetails } from './profile-card';
 import { saveMessage } from './profile-messages';
 
 const refresh = () => void loadProfile({ force: true });
+const openPasswordChange = () => router.push('/cambiar-contrasena');
 
 /**
  * Profile summary of the tab: identity, read-only data and the entry to the
@@ -83,6 +85,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Editar perfil"
         subtitle="Nombre y apellidos"
         onPress={startEditing}
+      />
+      <ActionItem
+        Icon={icons.lockReset}
+        title="Cambiar contraseña"
+        subtitle="Cierra todas tus sesiones al guardarla"
+        onPress={openPasswordChange}
       />
       <ActionItem
         Icon={icons.refresh}

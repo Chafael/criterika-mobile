@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { AppState, Button, Text, useColorScheme, View } from 'react-native';
 
+import { IdentityConfirmationHost } from '@/components/security/identity-confirmation-host';
 import { restoreSession, useSession, useSessionRestoration } from '@/data/session';
 import { colors } from '@/theme';
 import { useAppFonts } from '@/theme/fonts';
@@ -81,6 +82,7 @@ export default function RootLayout() {
             options={session?.backend ? { presentation: 'transparentModal' } : undefined}
           />
           <Stack.Screen name="movimientos" />
+          <Stack.Screen name="cambiar-contrasena" />
           <Stack.Screen name="partida/[levelId]" />
           <Stack.Screen name="historial" />
         </Stack.Protected>
@@ -88,6 +90,7 @@ export default function RootLayout() {
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
       </Stack>
+      {session?.backend ? <IdentityConfirmationHost /> : null}
     </ThemeProvider>
   );
 }

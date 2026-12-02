@@ -1,6 +1,6 @@
 # Perfil del jugador en el móvil
 
-La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta y permite cambiar solo **nombre** y **apellidos**. Lee y edita `/api/v1/me` con el access token de la sesión real. Sin API configurada muestra un aviso y ningún dato de perfil.
+La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta y permite cambiar solo **nombre** y **apellidos**. El cambio de contraseña y la confirmación de identidad se documentan en [perfil-seguridad.md](perfil-seguridad.md). Lee y edita `/api/v1/me` con el access token de la sesión real. Sin API configurada muestra un aviso y ningún dato de perfil.
 
 > **Prueba real hecha a nivel de API. Prueba visual pendiente.** El cliente se probó contra un backend local con PostgreSQL desechable (resultado abajo). Falta recorrer la pantalla en un dispositivo. Ninguna prueba se hizo contra AWS.
 
@@ -48,7 +48,7 @@ La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta
 | `400`, `422`, `428` | No se guardó nada; el formulario conserva sus campos. |
 | `403` | "Tu cuenta no permite este cambio en este momento." |
 | `429` en el guardado | Espera el `Retry-After` y reintenta la misma intención. |
-| `401` | En la consulta y en el guardado, renueva una vez con `restoreSession()` y repite (la misma intención, en el guardado) solo si la misma sesión recibe un token nuevo. La sesión de desarrollo no se renueva. Si la renovación no lo resuelve (por ejemplo, falla por red), la intención queda en espera, Volver y Cancelar siguen bloqueados y el editor muestra **Cerrar sesión**, el mismo `SignOutButton` del resumen. |
+| `401` | En la consulta y en el guardado, renueva una vez con `restoreSession()` y repite (la misma intención, en el guardado) solo si la misma sesión recibe un token nuevo. Si la renovación no lo resuelve (por ejemplo, falla por red), la intención queda en espera, Volver y Cancelar siguen bloqueados y el editor muestra **Cerrar sesión**, el mismo `SignOutButton` del resumen. |
 | Respuesta tardía | Los contadores de generación y de consulta descartan respuestas que ya no corresponden. Una versión menor nunca reemplaza a una mayor. |
 | Cerrar sesión o cambiar de cuenta o sesión | Se usa el flujo existente de `signOut()`. Se limpian perfil, borrador e intención, incluido A → B → A con solicitudes en vuelo. Una intención nunca se envía bajo otra sesión. Renovar el token de la misma sesión conserva todo. |
 
@@ -85,7 +85,7 @@ Cubre: `GET` con ETag de la misma versión, `PATCH` con Unicode que sube la vers
 ## Prueba visual pendiente
 
 1. Levanta el backend en `http://localhost:3000` contra una base local desechable y crea `.env.local` con `EXPO_PUBLIC_API_URL=http://localhost:3000`. En Android por USB, ejecuta `adb reverse tcp:3000 tcp:3000`.
-2. Inicia sesión con una cuenta ficticia confirmada, o solo en desarrollo pega un access token en el campo **Solo desarrollo**.
+2. Inicia sesión con una cuenta ficticia confirmada.
 3. Revisa en **Perfil** la tarjeta, el correo, la fecha de nacimiento, el estado y "Miembro desde".
 4. **Editar perfil**: cambia nombre y apellidos (prueba acentos), guarda y confirma el aviso "Tus datos se guardaron".
 5. Deja un campo vacío o con más de 120 caracteres: debe aparecer el error del campo sin enviar nada.

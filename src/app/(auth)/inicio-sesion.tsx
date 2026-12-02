@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlertBanner } from '@/components/alert/alert-banner';
@@ -8,7 +8,8 @@ import { AlertDialog } from '@/components/alert/alert-dialog';
 import { AuthButton } from '@/components/auth/auth-button';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { TextField } from '@/components/auth/text-field';
-import { signIn } from '@/data/session';
+import { signInNoticeAlerts } from '@/components/profile/password-change-messages';
+import { clearSignInNotice, peekSignInNotice, signIn } from '@/data/session';
 import { icons, images } from '@/media';
 import { authColors, authTypography, radii, shadows, typography } from '@/theme';
 
@@ -24,7 +25,12 @@ export default function InicioSesion() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [banner, setBanner] = useState<AlertContent | null>(null);
+  // A password change ended the session: say why once, then forget it.
+  const [banner, setBanner] = useState<AlertContent | null>(() => {
+    const notice = peekSignInNotice();
+    return notice ? signInNoticeAlerts[notice] : null;
+  });
+  useEffect(clearSignInNotice, []);
   const [blocked, setBlocked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
