@@ -28,7 +28,14 @@ import {
   scopeLabels,
   stateLabels,
 } from './privacy-messages';
-import { PrivacyField, privacyStyles, ScreenHeader, SectionTitle, useRerenderAt } from './privacy-ui';
+import { EvidenceSection } from './evidence-section';
+import {
+  PrivacyField,
+  privacyStyles,
+  ScreenHeader,
+  SectionTitle,
+  useRerenderAt,
+} from './privacy-ui';
 
 /** One own request: state, deadlines, resolution and messages, read from the server. */
 export function PrivacyRequestScreen() {
@@ -47,8 +54,12 @@ export function PrivacyRequestScreen() {
   useRerenderAt(detail?.retryAt ?? null);
 
   let body;
-  if (!live) body = <DemoNotice message="Las solicitudes de privacidad se consultan con una cuenta del servidor." />;
-  else if (detail?.value) body = <CaseDetail item={detail.value} message={live.message} retryAt={live.messageRetryAt} />;
+  if (!live)
+    body = (
+      <DemoNotice message="Las solicitudes de privacidad se consultan con una cuenta del servidor." />
+    );
+  else if (detail?.value)
+    body = <CaseDetail item={detail.value} message={live.message} retryAt={live.messageRetryAt} />;
   else if (detail?.status === 'error')
     body = (
       <ErrorState
@@ -61,11 +72,15 @@ export function PrivacyRequestScreen() {
   else body = <LoadingState label="Cargando solicitud" />;
 
   return (
-    <View style={[privacyStyles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View
+      style={[privacyStyles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <ScreenHeader title="Solicitud de privacidad" />
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[privacyStyles.list, { paddingBottom: insets.bottom + spacing.block }]}>
+        contentContainerStyle={[
+          privacyStyles.list,
+          { paddingBottom: insets.bottom + spacing.block },
+        ]}>
         {body}
         {detail?.value && detail.status === 'error' ? (
           <ErrorState
@@ -105,9 +120,13 @@ function CaseDetail({
   return (
     <View style={privacyStyles.gap}>
       <View style={card}>
-        <Text style={[typography.label, { color: colors.textPrimary }]}>{requestTypeLabels[item.type]}</Text>
+        <Text style={[typography.label, { color: colors.textPrimary }]}>
+          {requestTypeLabels[item.type]}
+        </Text>
         <View style={[styles.badge, { backgroundColor: colors.surfaceChip }]}>
-          <Text style={[typography.label, { color: colors.textPrimary }]}>{stateLabels[item.state]}</Text>
+          <Text style={[typography.label, { color: colors.textPrimary }]}>
+            {stateLabels[item.state]}
+          </Text>
         </View>
         <Line label="Folio" value={item.folio} />
         <Line label="Alcance" value={scopeLabels[item.scope]} />
@@ -116,7 +135,9 @@ function CaseDetail({
         {item.executionDueAt ? (
           <Line label="Ejecución a más tardar" value={privacyDate(item.executionDueAt)} />
         ) : null}
-        {item.completedAt ? <Line label="Completada" value={privacyDateTime(item.completedAt)} /> : null}
+        {item.completedAt ? (
+          <Line label="Completada" value={privacyDateTime(item.completedAt)} />
+        ) : null}
         <Line
           label="Identidad"
           value={item.identityVerified ? 'Verificada' : 'Pendiente de verificar por el responsable'}
@@ -135,10 +156,15 @@ function CaseDetail({
           <Text style={[typography.label, { color: colors.textPrimary }]}>
             {resultLabels[item.resolution.result]}
           </Text>
-          <Text style={[typography.body, { color: colors.textPrimary }]}>{item.resolution.reason}</Text>
+          <Text style={[typography.body, { color: colors.textPrimary }]}>
+            {item.resolution.reason}
+          </Text>
           <Line label="Fundamento" value={item.resolution.basis} />
           {item.resolution.blockedUntil ? (
-            <Line label="Datos bloqueados hasta" value={privacyDate(item.resolution.blockedUntil)} />
+            <Line
+              label="Datos bloqueados hasta"
+              value={privacyDate(item.resolution.blockedUntil)}
+            />
           ) : null}
           {item.resolution.retainedData.length > 0 ? (
             <Line label="Datos conservados" value={item.resolution.retainedData.join(', ')} />
@@ -146,12 +172,18 @@ function CaseDetail({
         </View>
       ) : null}
 
+      <EvidenceSection channel="player" requestId={item.id} closed={item.state === 'COMPLETADA'} />
+
       <SectionTitle>MENSAJES</SectionTitle>
       {item.messages.length === 0 ? (
-        <Text style={[typography.body, { color: colors.textSecondary }]}>Todavía no hay mensajes.</Text>
+        <Text style={[typography.body, { color: colors.textSecondary }]}>
+          Todavía no hay mensajes.
+        </Text>
       ) : (
         item.messages.map((entry) => (
-          <View key={entry.id} style={[privacyStyles.card, { backgroundColor: colors.surfaceCard }]}>
+          <View
+            key={entry.id}
+            style={[privacyStyles.card, { backgroundColor: colors.surfaceCard }]}>
             <Text style={[typography.caption, { color: colors.textSecondary }]}>
               {privacyDateTime(entry.createdAt)}
             </Text>

@@ -37,7 +37,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Criterika usa la foto que elijas solo como tu imagen de perfil.",
+          "photosPermission": "Criterika usa la imagen que elijas solo como tu foto de perfil o como documento de una solicitud de privacidad.",
           "cameraPermission": false,
           "microphonePermission": false
         }
