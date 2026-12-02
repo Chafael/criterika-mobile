@@ -90,3 +90,9 @@ Esto queda como aceptación pendiente: no se ha ejecutado.
 - La copia temporal que crea el selector al recortar queda en la caché de la app hasta que el sistema la limpie; la app solo descarta su referencia. Borrarla requiere `expo-file-system`, que no se agregó.
 - `422` no distingue en pantalla `IMAGE_INVALID` de `IMAGE_DIMENSIONS_EXCEEDED`: el transporte compartido no expone `errors[]`. Se muestra un mensaje que pide elegir otra imagen.
 - Aceptación en dispositivo y contra S3 (guion anterior).
+
+## Revisión
+
+- M25-1 (`f9c197f`): el `Retry-After` de la carga y del retiro del avatar se conserva por operación fuera del resultado visible (`retryAt: {upload, remove}`).
+- Regresiones en `avatar-store.test.ts` y `src/__tests__/avatar.test.tsx`; fallan sin la corrección y pasan con ella.
+- Verificado con Jest. No verificado: dispositivo, `expo-image-picker` real y backend real. El lint conserva 3 errores `import/no-unresolved` previos por `expo-image-picker`.
