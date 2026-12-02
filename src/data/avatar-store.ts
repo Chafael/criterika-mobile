@@ -43,11 +43,15 @@ export type AvatarAction =
   | { status: 'failed'; kind: AvatarKind; problem: AvatarProblem; retryAt: number | null }
   | { status: 'done'; kind: AvatarKind };
 
+export type AvatarWaits = Record<AvatarKind, number | null>;
+
 export type LiveAvatar = {
   mode: 'live';
   /** Image chosen for the preview; not uploaded until the player confirms. Memory only. */
   selection: AvatarAsset | null;
   action: AvatarAction;
+  /** Local time before which each operation is not sent again; it outlives the visible result. */
+  retryAt: AvatarWaits;
 };
 
 export type AvatarState = { mode: 'demo' } | LiveAvatar;
@@ -89,7 +93,16 @@ function syncWithSession() {
   generation += 1;
   intent = null;
   inFlight = null;
-  setState(next ? { mode: 'live', selection: null, action: { status: 'idle' } } : { mode: 'demo' });
+  setState(
+    next
+      ? {
+          mode: 'live',
+          selection: null,
+          action: { status: 'idle' },
+          retryAt: { upload: null, remove: null },
+        }
+      : { mode: 'demo' },
+  );
 }
 
 subscribeSession(syncWithSession);
@@ -113,9 +126,9 @@ function retryAtOf(error: unknown, problem: AvatarProblem) {
   return problem === 'rate-limited' ? Date.now() + DEFAULT_LIMIT_SECONDS * 1000 : null;
 }
 
-function waiting(current: LiveAvatar) {
-  const { action } = current;
-  return action.status === 'failed' && action.retryAt !== null && Date.now() < action.retryAt;
+function waiting(current: LiveAvatar, kind: AvatarKind) {
+  const until = current.retryAt[kind];
+  return until !== null && Date.now() < until;
 }
 
 function fileOf(asset: AvatarAsset): AvatarFile {
@@ -144,15 +157,21 @@ function run(next: Intent): Promise<void> {
       }
       if (started !== generation) return;
       intent = null;
-      update(() => ({ selection: null, action: { status: 'done', kind: next.kind } }));
+      update((current) => ({
+        selection: null,
+        action: { status: 'done', kind: next.kind },
+        retryAt: { ...current.retryAt, [next.kind]: null },
+      }));
       // The avatar changes the profile version (ETag): read it again from the server.
       void loadProfile({ force: true });
     } catch (error) {
       if (started !== generation) return;
       const problem = problemOf(error);
       if (problem !== 'uncertain') intent = null;
-      update(() => ({
-        action: { status: 'failed', kind: next.kind, problem, retryAt: retryAtOf(error, problem) },
+      const retryAt = retryAtOf(error, problem);
+      update((current) => ({
+        action: { status: 'failed', kind: next.kind, problem, retryAt },
+        retryAt: { ...current.retryAt, [next.kind]: retryAt ?? current.retryAt[next.kind] },
       }));
       if (problem === 'conflict') void loadProfile({ force: true });
     }
@@ -228,7 +247,7 @@ export function cancelAvatarSelection() {
 export function confirmAvatar(): Promise<void> {
   syncWithSession();
   if (inFlight) return inFlight;
-  if (state.mode !== 'live' || !state.selection || waiting(state)) return Promise.resolve();
+  if (state.mode !== 'live' || !state.selection || waiting(state, 'upload')) return Promise.resolve();
   const file = fileOf(state.selection);
   const same = intent?.kind === 'upload' && intent.file.uri === file.uri;
   return run(same && intent ? intent : { kind: 'upload', key: createIdempotencyKey(), file });
@@ -243,7 +262,7 @@ export function removeAvatar(): Promise<void> {
     return state.action.status === 'busy' && state.action.kind === 'remove'
       ? inFlight
       : Promise.resolve();
-  if (waiting(state)) return Promise.resolve();
+  if (waiting(state, 'remove')) return Promise.resolve();
   return run(intent?.kind === 'remove' ? intent : { kind: 'remove', key: createIdempotencyKey() });
 }
 

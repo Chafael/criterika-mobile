@@ -237,6 +237,71 @@ describe('Avatar del perfil', () => {
       expect(upload.mock.calls.map((call) => call[1].key)).toEqual(['key-1', 'key-2']);
     });
 
+    it('cerrar el aviso del 429 no permite reenviar antes de la espera', async () => {
+      upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      dismissAvatarResult();
+      await confirmAvatar();
+
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(live().retryAt.upload).toBe(NOW + 60_000);
+    });
+
+    it('cancelar y volver a elegir la misma foto conserva la espera', async () => {
+      upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      cancelAvatarSelection();
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      expect(upload).toHaveBeenCalledTimes(1);
+    });
+
+    it('elegir otra foto no evade la espera del envío', async () => {
+      upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      selectAvatar({ ...asset, uri: 'file:///cache/otra.jpg' });
+      expect(live().selection).toMatchObject({ uri: 'file:///cache/otra.jpg' });
+      await confirmAvatar();
+
+      expect(upload).toHaveBeenCalledTimes(1);
+    });
+
+    it('vencida la espera permite enviar la foto elegida', async () => {
+      upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      selectAvatar(asset);
+      await confirmAvatar();
+      dismissAvatarResult();
+
+      (Date.now as jest.Mock).mockReturnValue(NOW + 60_000);
+      selectAvatar({ ...asset, uri: 'file:///cache/otra.jpg' });
+      await confirmAvatar();
+
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(upload.mock.calls[1][1].file.uri).toBe('file:///cache/otra.jpg');
+      expect(live().retryAt.upload).toBeNull();
+    });
+
+    it('cerrar el aviso de un 503 incierto conserva la espera y luego la misma clave', async () => {
+      upload.mockRejectedValueOnce(new EconomyError('SERVICE_UNAVAILABLE', 503, 30));
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      dismissAvatarResult();
+      await confirmAvatar();
+      expect(upload).toHaveBeenCalledTimes(1);
+
+      (Date.now as jest.Mock).mockReturnValue(NOW + 30_000);
+      await confirmAvatar();
+      expect(upload.mock.calls.map((call) => call[1].key)).toEqual(['key-1', 'key-1']);
+    });
+
     it.each([
       [new EconomyError('PAYLOAD_TOO_LARGE', 413), 'too-large'],
       [new EconomyError('UNSUPPORTED_MEDIA_TYPE', 415), 'unsupported'],
@@ -286,6 +351,34 @@ describe('Avatar del perfil', () => {
       await uploading;
     });
 
+    it('cerrar el aviso del 429 no permite repetir el retiro antes de la espera', async () => {
+      remove.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      await removeAvatar();
+
+      dismissAvatarResult();
+      await removeAvatar();
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(live().retryAt.remove).toBe(NOW + 60_000);
+    });
+
+    it('la espera del retiro no bloquea la carga ni al revés', async () => {
+      remove.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      await removeAvatar();
+      dismissAvatarResult();
+
+      selectAvatar(asset);
+      await confirmAvatar();
+      expect(upload).toHaveBeenCalledTimes(1);
+
+      upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      selectAvatar({ ...asset, uri: 'file:///cache/otra.jpg' });
+      await confirmAvatar();
+      (Date.now as jest.Mock).mockReturnValue(NOW + 60_000);
+      await removeAvatar();
+      expect(remove).toHaveBeenCalledTimes(2);
+    });
+
     it('cierra el aviso de resultado', async () => {
       await removeAvatar();
       dismissAvatarResult();
@@ -311,6 +404,33 @@ describe('Avatar del perfil', () => {
       selectAvatar(asset);
       await confirmAvatar();
       expect(upload.mock.calls[1][1].key).toBe('key-2');
+    });
+
+    it('la espera de una cuenta no bloquea a la siguiente', async () => {
+      upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      startSessionForTests(liveSession('beto'));
+      expect(live().retryAt).toEqual({ upload: null, remove: null });
+      selectAvatar(asset);
+      await confirmAvatar();
+
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(upload).toHaveBeenLastCalledWith('token-beto', expect.anything());
+    });
+
+    it('una respuesta 429 tardía de la cuenta anterior no fija espera a la nueva', async () => {
+      const pending = deferred<{ media: mediaApi.MediaInfo; replayed: boolean }>();
+      upload.mockReturnValueOnce(pending.promise);
+      selectAvatar(asset);
+      const uploading = confirmAvatar();
+
+      startSessionForTests(liveSession('beto'));
+      pending.reject(new EconomyError('RATE_LIMITED', 429, 60));
+      await uploading;
+
+      expect(live().retryAt).toEqual({ upload: null, remove: null });
     });
 
     it('al cerrar sesión no queda ninguna imagen elegida', () => {

@@ -70,9 +70,11 @@ function AvatarEditor({ profile, state }: { profile: UserProfile; state: LiveAva
   const colors = useColors();
   const palette = profilePalette(colors);
   const { selection, action } = state;
-  const retryAt = action.status === 'failed' ? action.retryAt : null;
-  useRerenderAt(retryAt);
-  const wait = avatarWaitSeconds(retryAt);
+  useRerenderAt(state.retryAt.upload);
+  useRerenderAt(state.retryAt.remove);
+  const uploadWait = avatarWaitSeconds(state.retryAt.upload);
+  const removeWait = avatarWaitSeconds(state.retryAt.remove);
+  const wait = action.status === 'failed' ? avatarWaitSeconds(action.retryAt) : 0;
   const busy = action.status === 'busy';
   const failed = action.status === 'failed' ? action : null;
   const chooseAgain = failed !== null && chooseAgainProblems.includes(failed.problem);
@@ -129,7 +131,7 @@ function AvatarEditor({ profile, state }: { profile: UserProfile; state: LiveAva
                 : 'Guardar foto'
             }
             accessibilityHint="Sube la foto elegida como tu foto de perfil"
-            disabled={busy || wait > 0}
+            disabled={busy || uploadWait > 0}
             onPress={save}
           />
           <TextButton label="Cancelar" disabled={busy} onPress={cancelAvatarSelection} />
@@ -157,7 +159,7 @@ function AvatarEditor({ profile, state }: { profile: UserProfile; state: LiveAva
                   : 'Quitar foto'
               }
               hint="Quita tu foto; se mostrarán tus iniciales"
-              disabled={busy || wait > 0}
+              disabled={busy || removeWait > 0}
               onPress={remove}
             />
           ) : null}

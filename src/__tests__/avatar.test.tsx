@@ -183,6 +183,22 @@ describe('Perfil: avatar', () => {
     expect(screen.getByRole('button', { name: 'Guardar foto' })).toBeDisabled();
   });
 
+  it('cancelar y elegir de nuevo tras un 429 mantiene el botón bloqueado', async () => {
+    upload.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+    await render(<AvatarRoute />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Elegir foto' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Guardar foto' }));
+    expect(await screen.findByText(/Intenta de nuevo en 60 s/)).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancelar' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Elegir foto' }));
+    const save = screen.getByRole('button', { name: 'Guardar foto' });
+    expect(save).toBeDisabled();
+    await fireEvent.press(save);
+
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
   it('quita la foto y vuelve a las iniciales', async () => {
     get.mockResolvedValue(profileRead(sampleProfile('ana', 3, { avatarMediaId: AVATAR })));
     await render(<AvatarRoute />);
