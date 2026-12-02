@@ -16,6 +16,7 @@ import {
   openOwnSessions,
   resetOwnSessionsForTests,
   retryOwnSessions,
+  revokeWaitSeconds,
   type LiveOwnSessions,
 } from '@/data/own-sessions-store';
 import * as playerAuth from '@/data/player-auth';
@@ -108,7 +109,11 @@ describe('Sesiones propias', () => {
       await loadMoreOwnSessions();
 
       expect(list).toHaveBeenLastCalledWith('token-ana', { limit: 20, cursor: 'c2' });
-      expect(live()).toMatchObject({ items: [mine, phone, tablet], nextCursor: null, more: 'idle' });
+      expect(live()).toMatchObject({
+        items: [mine, phone, tablet],
+        nextCursor: null,
+        more: 'idle',
+      });
     });
 
     it('un fallo al cargar más conserva lo ya listado y se reintenta con el mismo cursor', async () => {
@@ -145,7 +150,10 @@ describe('Sesiones propias', () => {
         .mockResolvedValueOnce(page([mine]));
       jest.spyOn(session, 'restoreSession').mockImplementation(async () => {
         const renewed = liveSession('ana');
-        startSessionForTests({ ...renewed, backend: { ...renewed.backend!, accessToken: 'token-ana-2' } });
+        startSessionForTests({
+          ...renewed,
+          backend: { ...renewed.backend!, accessToken: 'token-ana-2' },
+        });
       });
 
       await openOwnSessions();
@@ -192,7 +200,10 @@ describe('Sesiones propias', () => {
       await confirmRevokeSession();
 
       expect(revoke).toHaveBeenCalledWith('token-ana', { sessionId: phone.id, key: 'key-1' });
-      expect(live()).toMatchObject({ items: [mine, tablet], revoke: { status: 'revoked', target: phone } });
+      expect(live()).toMatchObject({
+        items: [mine, tablet],
+        revoke: { status: 'revoked', target: phone },
+      });
       expect(list).toHaveBeenCalledTimes(2);
       expect(currentSession()?.backend?.sessionId).toBe('session-ana');
     });
@@ -223,7 +234,11 @@ describe('Sesiones propias', () => {
       askRevokeSession(phone.id);
       await confirmRevokeSession();
 
-      expect(live().revoke).toMatchObject({ status: 'failed', problem: 'uncertain', target: phone });
+      expect(live().revoke).toMatchObject({
+        status: 'failed',
+        problem: 'uncertain',
+        target: phone,
+      });
       expect(live().items).toContainEqual(phone);
 
       revoke.mockResolvedValueOnce({ replayed: true });
@@ -248,7 +263,10 @@ describe('Sesiones propias', () => {
     it('pide confirmar identidad ante REAUTHENTICATION_REQUIRED y reenvía la misma clave', async () => {
       jest
         .spyOn(securityApi, 'confirmIdentity')
-        .mockResolvedValue({ confirmedAt: '2026-11-29T18:00:00Z', validUntil: '2026-11-29T18:05:00Z' });
+        .mockResolvedValue({
+          confirmedAt: '2026-11-29T18:00:00Z',
+          validUntil: '2026-11-29T18:05:00Z',
+        });
       revoke
         .mockRejectedValueOnce(new EconomyError('REAUTHENTICATION_REQUIRED', 403))
         .mockResolvedValueOnce({ replayed: false });
@@ -256,7 +274,10 @@ describe('Sesiones propias', () => {
 
       const running = confirmRevokeSession();
       await flush();
-      expect(getIdentityConfirmation()).toMatchObject({ status: 'asking', sessionId: 'session-ana' });
+      expect(getIdentityConfirmation()).toMatchObject({
+        status: 'asking',
+        sessionId: 'session-ana',
+      });
 
       await submitIdentityConfirmation('Mi contraseña 1!');
       await running;
@@ -296,7 +317,11 @@ describe('Sesiones propias', () => {
       askRevokeSession(phone.id);
       await confirmRevokeSession();
 
-      expect(live().revoke).toMatchObject({ status: 'failed', problem: 'rate-limited', retryAt: NOW + 12_000 });
+      expect(live().revoke).toMatchObject({
+        status: 'failed',
+        problem: 'rate-limited',
+        retryAt: NOW + 12_000,
+      });
       await confirmRevokeSession();
       expect(revoke).toHaveBeenCalledTimes(1);
     });
@@ -352,6 +377,100 @@ describe('Sesiones propias', () => {
 
       expect(live()).toMatchObject({ status: 'idle', items: [], revoke: { status: 'idle' } });
       expect(currentSession()?.backend?.sessionId).toBe('session-beto');
+    });
+
+    it('la revocación pendiente de otra sesión no bloquea a la nueva', async () => {
+      const pending = deferred<{ replayed: boolean }>();
+      revoke.mockReturnValueOnce(pending.promise);
+      askRevokeSession(phone.id);
+      const old = confirmRevokeSession();
+
+      startSessionForTests(liveSession('beto'));
+      list.mockResolvedValue(page([own('session-beto', true), tablet]));
+      await openOwnSessions();
+      revoke.mockResolvedValueOnce({ replayed: false });
+      askRevokeSession(tablet.id);
+      const fresh = confirmRevokeSession();
+      await fresh;
+
+      expect(revoke).toHaveBeenCalledTimes(2);
+      expect(revoke).toHaveBeenLastCalledWith('token-beto', { sessionId: tablet.id, key: 'key-2' });
+      expect(live().revoke).toMatchObject({ status: 'revoked', target: tablet });
+
+      pending.resolve({ replayed: false });
+      await old;
+      expect(live().revoke).toMatchObject({ status: 'revoked', target: tablet });
+    });
+
+    it('el final de la promesa vieja no libera la operación en curso de la sesión nueva', async () => {
+      const oldPending = deferred<{ replayed: boolean }>();
+      const newPending = deferred<{ replayed: boolean }>();
+      revoke.mockReturnValueOnce(oldPending.promise).mockReturnValueOnce(newPending.promise);
+      askRevokeSession(phone.id);
+      const old = confirmRevokeSession();
+
+      startSessionForTests(liveSession('beto'));
+      list.mockResolvedValue(page([own('session-beto', true), tablet]));
+      await openOwnSessions();
+      askRevokeSession(tablet.id);
+      const fresh = confirmRevokeSession();
+      oldPending.resolve({ replayed: false });
+      await old;
+      const again = confirmRevokeSession();
+
+      expect(revoke).toHaveBeenCalledTimes(2);
+      newPending.resolve({ replayed: false });
+      await Promise.all([fresh, again]);
+      expect(revoke).toHaveBeenCalledTimes(2);
+    });
+
+    it('cerrar y reabrir la confirmación conserva la espera del 429', async () => {
+      revoke.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      askRevokeSession(phone.id);
+      await confirmRevokeSession();
+
+      cancelRevokeSession();
+      askRevokeSession(phone.id);
+      await confirmRevokeSession();
+      expect(revoke).toHaveBeenCalledTimes(1);
+      expect(revokeWaitSeconds(live())).toBe(60);
+
+      cancelRevokeSession();
+      askRevokeSession(tablet.id);
+      await confirmRevokeSession();
+      expect(revoke).toHaveBeenCalledTimes(1);
+    });
+
+    it('vencida la espera vuelve a permitir el envío', async () => {
+      const now = jest.spyOn(Date, 'now');
+      revoke.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      askRevokeSession(phone.id);
+      await confirmRevokeSession();
+      cancelRevokeSession();
+      askRevokeSession(phone.id);
+
+      now.mockReturnValue(NOW + 61_000);
+      revoke.mockResolvedValueOnce({ replayed: false });
+      await confirmRevokeSession();
+
+      expect(revoke).toHaveBeenCalledTimes(2);
+      expect(revoke).toHaveBeenLastCalledWith('token-ana', { sessionId: phone.id, key: 'key-2' });
+      expect(revokeWaitSeconds(live())).toBeUndefined();
+    });
+
+    it('cambiar de sesión limpia la espera de la anterior', async () => {
+      revoke.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      askRevokeSession(phone.id);
+      await confirmRevokeSession();
+
+      startSessionForTests(liveSession('beto'));
+      list.mockResolvedValue(page([own('session-beto', true), tablet]));
+      await openOwnSessions();
+      revoke.mockResolvedValueOnce({ replayed: false });
+      askRevokeSession(tablet.id);
+      await confirmRevokeSession();
+
+      expect(revoke).toHaveBeenCalledTimes(2);
     });
   });
 });
