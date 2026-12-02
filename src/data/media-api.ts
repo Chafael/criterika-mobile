@@ -71,7 +71,7 @@ export function bytesToBase64(data: Uint8Array): string {
 }
 
 type Send = {
-  method: 'GET' | 'PUT';
+  method: 'GET' | 'PUT' | 'POST';
   accept: string;
   body?: FormData;
   idempotencyKey?: string;
@@ -215,9 +215,52 @@ export async function replaceMyAvatar(
   return send(
     '/me/avatar',
     token,
-    { method: 'PUT', accept: 'application/json, application/problem+json', body, idempotencyKey: input.key },
+    {
+      method: 'PUT',
+      accept: 'application/json, application/problem+json',
+      body,
+      idempotencyKey: input.key,
+    },
     async (response) => {
       if (response.status !== 200) throw unexpected();
+      const value: unknown = await response.json().catch(() => null);
+      const replayed = response.headers.get('Idempotency-Replayed') ?? 'false';
+      if (replayed !== 'true' && replayed !== 'false') throw unexpected();
+      return { media: parseMediaInfo(value), replayed: replayed === 'true' };
+    },
+  );
+}
+
+/** Contract limits of `POST /privacy/requests/{id}/attachments`. */
+export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
+export const EVIDENCE_MAX_FILES = 5;
+export const EVIDENCE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] as const;
+
+/**
+ * POST /privacy/requests/{id}/attachments with one file in the field
+ * `archivo`. `token` is the credential of the caller: the player's Bearer or
+ * the intake token of the external channel; this function never chooses one.
+ * The key fingerprint includes the file, so a retry sends the same key and file.
+ */
+export async function attachEvidence(
+  token: string,
+  input: { requestId: string; key: string; file: AvatarFile; signal?: AbortSignal },
+): Promise<{ media: MediaInfo; replayed: boolean }> {
+  if (!UUID.test(input.requestId)) throw new EconomyError('INVALID_REQUEST');
+  const body = new FormData();
+  body.append('archivo', input.file as unknown as Blob);
+  return send(
+    `/privacy/requests/${input.requestId}/attachments`,
+    token,
+    {
+      method: 'POST',
+      accept: 'application/json, application/problem+json',
+      body,
+      idempotencyKey: input.key,
+      signal: input.signal,
+    },
+    async (response) => {
+      if (response.status !== 201) throw unexpected();
       const value: unknown = await response.json().catch(() => null);
       const replayed = response.headers.get('Idempotency-Replayed') ?? 'false';
       if (replayed !== 'true' && replayed !== 'false') throw unexpected();

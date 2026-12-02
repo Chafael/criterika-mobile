@@ -13,6 +13,7 @@ import {
   type ExternalStatus,
   type IntakeChallenge,
 } from '@/data/privacy-intake-api';
+import { EconomyError } from '@/data/economy-api';
 import { RegistrationError } from '@/data/registration-api';
 
 export const INTAKE_PAGE_SIZE = 20;
@@ -120,6 +121,9 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
+
+/** Changes each time the channel is left or its token dropped; evidence state is tied to it. */
+export const intakeGeneration = () => generation;
 
 export function getPrivacyIntake(): IntakeState {
   return state;
@@ -418,6 +422,27 @@ export function submitExternalRequest(body: ExternalRequestBody): Promise<void> 
       running.delete('create');
     }
   })();
+}
+
+/**
+ * Runs one call with the intake token without handing it over: the caller
+ * only receives the answer. A call that ends after the channel was left is
+ * ABORTED and its result is dropped; a token the server rejects ends the
+ * verified stage like in every other call of the channel.
+ */
+export async function withIntakeToken<T>(run: (token: string) => Promise<T>): Promise<T> {
+  const value = liveToken();
+  if (!value) throw new EconomyError('AUTHENTICATION_REQUIRED', 401);
+  const mine = generation;
+  try {
+    const result = await run(value);
+    if (mine !== generation) throw new EconomyError('ABORTED');
+    return result;
+  } catch (error) {
+    if (mine !== generation) throw new EconomyError('ABORTED');
+    if (error instanceof EconomyError && error.status === 401) expireToken();
+    throw error;
+  }
 }
 
 export function dismissExternalCreate() {
