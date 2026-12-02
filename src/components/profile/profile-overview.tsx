@@ -17,6 +17,7 @@ const openPasswordChange = () => router.push('/cambiar-contrasena');
 const openSessions = () => router.push('/sesiones');
 const openLegalDocuments = () => router.push('/documentos');
 const openPrivacy = () => router.push('/privacidad');
+const openExport = () => router.push('/exportar-datos');
 const openAvatar = () => router.push('/avatar');
 
 /**
@@ -121,6 +122,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Privacidad"
         subtitle="Solicitudes de acceso, rectificación y más"
         onPress={openPrivacy}
+      />
+      <ActionItem
+        Icon={icons.history}
+        title="Exportar mis datos"
+        subtitle="Descarga un archivo con tus datos"
+        onPress={openExport}
       />
       <ActionItem
         Icon={icons.refresh}
