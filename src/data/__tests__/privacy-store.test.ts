@@ -195,7 +195,11 @@ describe('Centro de privacidad del perfil', () => {
       await a;
 
       expect(detail).toHaveBeenCalledWith('token-ana', 'p2');
-      expect(live().detail).toMatchObject({ requestId: 'p2', status: 'ready', value: { id: 'p2' } });
+      expect(live().detail).toMatchObject({
+        requestId: 'p2',
+        status: 'ready',
+        value: { id: 'p2' },
+      });
     });
 
     it('un expediente ajeno o inexistente queda como no encontrado', async () => {
@@ -285,7 +289,10 @@ describe('Centro de privacidad del perfil', () => {
       const old = submitPrivacyRequest(body);
 
       startSessionForTests(liveSession('beto'));
-      create.mockResolvedValueOnce({ receipt: { ...receipt, id: 'r2', folio: 'r2' }, replayed: false });
+      create.mockResolvedValueOnce({
+        receipt: { ...receipt, id: 'r2', folio: 'r2' },
+        replayed: false,
+      });
       await submitPrivacyRequest(body);
 
       expect(create).toHaveBeenCalledTimes(2);
@@ -388,7 +395,11 @@ describe('Centro de privacidad del perfil', () => {
       await Promise.all([first, second]);
 
       expect(message).toHaveBeenCalledTimes(1);
-      expect(message).toHaveBeenCalledWith('token-ana', { requestId: 'p1', key: 'key-1', text: 'Aclaración' });
+      expect(message).toHaveBeenCalledWith('token-ana', {
+        requestId: 'p1',
+        key: 'key-1',
+        text: 'Aclaración',
+      });
       expect(live().message).toEqual({ status: 'sent', requestId: 'p1' });
       expect(detail).toHaveBeenCalledTimes(2);
     });
@@ -477,6 +488,79 @@ describe('Centro de privacidad del perfil', () => {
       await sendPrivacyMessage('p1', 'Aclaración');
 
       expect(message.mock.calls.map(([, input]) => input.key)).toEqual(['key-1', 'key-1']);
+    });
+
+    describe('con otra solicitud abierta mientras el mensaje está pendiente', () => {
+      const answer = { message: sentMessage, replayed: false };
+
+      it('el éxito del mensaje de p1 no reemplaza el detalle de p2', async () => {
+        const pending = deferred<typeof answer>();
+        message.mockReturnValue(pending.promise);
+        const sending = sendPrivacyMessage('p1', 'Aclaración');
+
+        detail.mockResolvedValue(privacyCase('p2'));
+        await openPrivacyRequest('p2');
+        detail.mockClear();
+        pending.resolve(answer);
+
+        await expect(sending).resolves.toBe(true);
+        expect(live().detail).toMatchObject({ requestId: 'p2', status: 'ready' });
+        expect(live().detail.value?.id).toBe('p2');
+        expect(detail).not.toHaveBeenCalled();
+        expect(live().message).toEqual({ status: 'sent', requestId: 'p1' });
+      });
+
+      it.each([
+        ['STATE_CONFLICT', 409],
+        ['RESOURCE_NOT_FOUND', 404],
+      ])('el rechazo %s de p1 tampoco reemplaza el detalle de p2', async (code, status) => {
+        const pending = deferred<typeof answer>();
+        message.mockReturnValue(pending.promise);
+        const sending = sendPrivacyMessage('p1', 'Aclaración');
+
+        detail.mockResolvedValue(privacyCase('p2'));
+        await openPrivacyRequest('p2');
+        detail.mockClear();
+        pending.reject(new EconomyError(code, status));
+
+        await expect(sending).resolves.toBe(false);
+        expect(live().detail).toMatchObject({ requestId: 'p2', status: 'ready' });
+        expect(detail).not.toHaveBeenCalled();
+      });
+
+      it('si p2 sigue cargando cuando termina el mensaje de p1, su consulta no se invalida', async () => {
+        const pending = deferred<typeof answer>();
+        message.mockReturnValue(pending.promise);
+        const sending = sendPrivacyMessage('p1', 'Aclaración');
+
+        const loading = deferred<PrivacyCase>();
+        detail.mockReturnValue(loading.promise);
+        const opening = openPrivacyRequest('p2');
+        pending.resolve(answer);
+        await sending;
+        expect(live().detail).toMatchObject({ requestId: 'p2', status: 'loading' });
+
+        loading.resolve(privacyCase('p2'));
+        await opening;
+        expect(live().detail).toMatchObject({ requestId: 'p2', status: 'ready' });
+        expect(live().detail.value?.id).toBe('p2');
+      });
+
+      it('sin cambiar de solicitud, el éxito recarga p1 y muestra su mensaje', async () => {
+        detail.mockClear();
+        detail.mockResolvedValue(
+          privacyCase('p1', {
+            messages: [{ id: 'm1', createdAt: sentMessage.createdAt, text: 'Aclaración' }],
+          } as Partial<PrivacyCase>),
+        );
+        message.mockResolvedValue(answer);
+
+        await expect(sendPrivacyMessage('p1', 'Aclaración')).resolves.toBe(true);
+
+        expect(detail).toHaveBeenCalledTimes(1);
+        expect(live().detail).toMatchObject({ requestId: 'p1', status: 'ready' });
+        expect(live().detail.value?.messages).toHaveLength(1);
+      });
     });
 
     it('un expediente cerrado vuelve a leer el detalle', async () => {
