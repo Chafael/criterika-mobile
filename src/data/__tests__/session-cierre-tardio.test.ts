@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { clearPlayerSession, savePlayerSession } from '@/data/player-auth';
 import {
   currentSession,
-  leaveAfterPasswordChange,
+  leaveEndedSession,
   peekSignInNotice,
   resetSessionForTests,
   signIn,
@@ -94,7 +94,7 @@ describe('Cierre local tardío frente a una sesión nueva', () => {
       mockGate = gate.promise;
       jest.spyOn(globalThis, 'fetch').mockResolvedValue(response(200, next));
 
-      const leaving = leaveAfterPasswordChange('session-a', 'password-changed');
+      const leaving = leaveEndedSession('session-a', 'password-changed');
       await flush();
       const entering = signIn(next.usuario.correo, 'UnaContraseñaSegura');
       await flush();
@@ -108,7 +108,7 @@ describe('Cierre local tardío frente a una sesión nueva', () => {
   );
 
   it('termina la sesión propia cuando nadie más entra', async () => {
-    await leaveAfterPasswordChange('session-a', 'password-changed');
+    await leaveEndedSession('session-a', 'password-changed');
     expect(currentSession()).toBeNull();
     expect(mockStored).toBeNull();
     expect(peekSignInNotice()).toBe('password-changed');
@@ -117,7 +117,7 @@ describe('Cierre local tardío frente a una sesión nueva', () => {
   it('no borra una sesión distinta aunque el cierre tardío llegue al almacenamiento', async () => {
     const gate = deferred();
     mockGate = gate.promise;
-    const leaving = leaveAfterPasswordChange('session-a', 'password-changed');
+    const leaving = leaveEndedSession('session-a', 'password-changed');
     await flush();
     mockGate = null;
     gate.release();
@@ -130,7 +130,7 @@ describe('Cierre local tardío frente a una sesión nueva', () => {
 
   it('limpia la memoria aunque el almacenamiento falle', async () => {
     jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('storage'));
-    await leaveAfterPasswordChange('session-a', 'password-conflict');
+    await leaveEndedSession('session-a', 'password-conflict');
     expect(currentSession()).toBeNull();
     expect(peekSignInNotice()).toBe('password-conflict');
   });
@@ -150,7 +150,7 @@ describe('Cierre local tardío frente a una sesión nueva', () => {
       return response(200, next);
     });
 
-    const leaving = leaveAfterPasswordChange('session-a', 'password-unconfirmed');
+    const leaving = leaveEndedSession('session-a', 'password-unconfirmed');
     await flush();
     await flush();
     const entering = signIn(next.usuario.correo, 'UnaContraseñaSegura');

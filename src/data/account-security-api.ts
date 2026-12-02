@@ -1,4 +1,4 @@
-import { apiRequest, EconomyError } from '@/data/economy-api';
+import { apiRequest, EconomyError, record } from '@/data/economy-api';
 import { currentSession, restoreSession } from '@/data/session';
 
 export type PasswordChange = { key: string; currentPassword: string; newPassword: string };
@@ -33,6 +33,68 @@ export async function confirmIdentity(
   if (typeof record.confirmadaEn !== 'string' || typeof record.validaHasta !== 'string')
     throw new EconomyError('UNEXPECTED_RESPONSE');
   return { confirmedAt: record.confirmadaEn, validUntil: record.validaHasta };
+}
+
+/**
+ * A session of the account as GET /me/sessions describes it. The contract
+ * gives no device, place or IP, so none is shown or guessed.
+ */
+export type OwnSession = {
+  id: string;
+  role: 'JUGADOR' | 'ADMINISTRADOR';
+  createdAt: string;
+  expiresAt: string;
+  /** Decided by the server: the session that made the request. */
+  current: boolean;
+};
+export type OwnSessionsPage = { items: OwnSession[]; nextCursor: string | null };
+
+function ownSession(value: unknown): OwnSession {
+  const item = record(value);
+  if (
+    typeof item.id !== 'string' ||
+    (item.rol !== 'JUGADOR' && item.rol !== 'ADMINISTRADOR') ||
+    typeof item.creadaEn !== 'string' ||
+    typeof item.expiraEn !== 'string' ||
+    typeof item.esActual !== 'boolean'
+  )
+    throw new EconomyError('UNEXPECTED_RESPONSE');
+  return {
+    id: item.id,
+    role: item.rol,
+    createdAt: item.creadaEn,
+    expiresAt: item.expiraEn,
+    current: item.esActual,
+  };
+}
+
+/** GET /me/sessions, one page. The cursor is opaque and only valid for this query. */
+export async function listMySessions(
+  token: string,
+  page: { limit: number; cursor?: string },
+): Promise<OwnSessionsPage> {
+  const query = new URLSearchParams({ limit: String(page.limit) });
+  if (page.cursor) query.set('cursor', page.cursor);
+  const { value } = await apiRequest(`/me/sessions?${query}`, token);
+  const { items, nextCursor } = record(value);
+  if (!Array.isArray(items) || (nextCursor !== null && typeof nextCursor !== 'string'))
+    throw new EconomyError('UNEXPECTED_RESPONSE');
+  return { items: items.map(ownSession), nextCursor };
+}
+
+/**
+ * DELETE /me/sessions/{sessionId}. Needs a recent identity confirmation of
+ * this session; the same intent always reuses its key.
+ */
+export async function revokeMySession(
+  token: string,
+  input: { sessionId: string; key: string },
+): Promise<{ replayed: boolean }> {
+  const { headers } = await apiRequest(`/me/sessions/${encodeURIComponent(input.sessionId)}`, token, {
+    method: 'DELETE',
+    idempotencyKey: input.key,
+  });
+  return { replayed: headers.get('Idempotency-Replayed') === 'true' };
 }
 
 /** The request may have been applied: the outcome is unknown, not a failure. */

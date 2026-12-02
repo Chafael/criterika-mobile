@@ -27,7 +27,7 @@ Las operaciones que la exigen responden `403 REAUTHENTICATION_REQUIRED`. El back
 | `src/components/security/identity-confirmation-host.tsx` | Diálogo de contraseña, montado una vez en `src/app/_layout.tsx` cuando hay sesión del servidor. |
 | `src/app/cambiar-contrasena.tsx` | Ruta protegida; solo compone el formulario. |
 
-Archivos compartidos que se tocaron: `economy-api.ts` (`ApiRequest.method` acepta `PUT`), `session.ts` (`leaveAfterPasswordChange` y el aviso de inicio de sesión), `_layout.tsx` (ruta y host), `profile-overview.tsx` (entrada) e `inicio-sesion.tsx` (muestra el aviso una vez).
+Archivos compartidos que se tocaron: `economy-api.ts` (`ApiRequest.method` acepta `PUT`), `session.ts` (`leaveEndedSession` y el aviso de inicio de sesión), `_layout.tsx` (ruta y host), `profile-overview.tsx` (entrada) e `inicio-sesion.tsx` (muestra el aviso una vez).
 
 ## Comportamiento del cambio de contraseña
 

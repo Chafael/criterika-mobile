@@ -12,20 +12,11 @@ export type ConsentSelection = { terms: boolean; privacy: boolean };
 
 export const emptyConsent: ConsentSelection = { terms: false, privacy: false };
 
-/** Necessary purposes of the notice being accepted; optional ones are never consented here. */
-export function necessaryPurposeIds(documents: RegistrationDocuments): string[] {
-  return [
-    ...new Set(
-      documents.avisoPrivacidad.finalidades
-        .filter((purpose) => purpose.necesaria)
-        .map((purpose) => purpose.id),
-    ),
-  ];
-}
+export { necessaryPurposeIds } from '@/data/registration-api';
 
 type DocumentKey = keyof RegistrationDocuments;
 
-const documentTitles: Record<DocumentKey, string> = {
+export const documentTitles: Record<DocumentKey, string> = {
   terminos: 'Términos y condiciones',
   avisoPrivacidad: 'Aviso de privacidad',
 };
@@ -52,7 +43,8 @@ function ConsentControl({
   );
 }
 
-function DocumentViewer({
+/** Full-screen reader of one published legal document, shared by registration and Perfil. */
+export function DocumentViewer({
   title,
   document,
   onClose,

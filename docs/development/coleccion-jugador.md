@@ -43,12 +43,10 @@ La respuesta se valida contra el contrato. Una carta no adquirida con `imagenBas
 
 ## Imágenes
 
-La colección recibe identificadores de medios, no URL. El móvil no construye enlaces a S3 ni a ningún bucket. Mientras no esté disponible la entrega autorizada de medios (`/api/v1/media/{mediaId}`, que en `develop` del backend solo existe en OpenAPI y todavía no tiene controlador), se muestra esto:
+La colección recibe identificadores de medios, no URL. El móvil no construye enlaces a S3 ni a ningún bucket. `CardArt` es el único punto que carga la imagen, con el componente compartido `ProtectedImage` (`GET /api/v1/media/{mediaId}`, backend PR #117; ver `perfil-avatar.md`):
 
 - Carta o etapa sin adquirir: candado, con la etiqueta accesible "Carta bloqueada". Nunca se pide una imagen.
-- Carta o etapa adquirida: marcador neutro, con la etiqueta "Imagen de {nombre}, aún no disponible".
-
-Cuando José habilite la ruta, `CardArt` es el único punto que debe cargar la imagen con su estado de carga y de fallo.
+- Carta o etapa adquirida: la imagen protegida, con la etiqueta "Imagen de {nombre}". Mientras carga, si el servidor responde 404 o si falla, queda el marcador neutro "Imagen de {nombre} no disponible"; un fallo reintentable se toca para reintentar.
 
 ## Refresco después de una compra o recompensa
 
@@ -73,6 +71,6 @@ Todo esto corre con `fetch` y la sesión simulados.
 ## Pendiente
 
 1. **Prueba real contra el backend** con una cuenta sin cartas y otra con adquisiciones, sobre contenido publicado de prueba que prepare José. Paso: iniciar sesión en la app con cada cuenta contra el backend local o `https://criterika.duckdns.org` (verificando antes su versión desplegada), y comparar la lista y el detalle con `GET /api/v1/collection/cards` de la misma cuenta.
-2. **Imágenes protegidas**: verificarlas cuando exista la ruta autorizada de medios. Los marcadores actuales no acreditan esa entrega.
+2. **Imágenes protegidas**: `CardArt` ya usa la ruta autorizada (backend PR #117). Falta verificarla en dispositivo con contenido publicado que tenga imágenes; el guion está en `perfil-avatar.md`.
 3. **Dispositivo**: lector de pantalla, foco, fuente grande, contraste y pantallas pequeñas o tablet. También falta comparar con el diseño de Figma.
 4. **Puntos de refresco**: conectar `invalidateCollection()` con las recompensas confirmadas (coordinado con Uzzi) y con la compra de evoluciones (R2).

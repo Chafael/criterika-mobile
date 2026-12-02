@@ -10,7 +10,7 @@ import {
 import { isStrongPassword } from '@/data/access-rules';
 import { EconomyError } from '@/data/economy-api';
 import { createIdempotencyKey } from '@/data/idempotency-key';
-import { currentSession, leaveAfterPasswordChange } from '@/data/session';
+import { currentSession, leaveEndedSession } from '@/data/session';
 
 export type PasswordProblem = 'current-empty' | 'weak' | 'same' | 'mismatch';
 export type PasswordServerProblem =
@@ -126,13 +126,13 @@ export function usePasswordChange() {
     try {
       await sessionBoundRequest(sessionId, (token) => changePassword(token, change));
       intent.current = null;
-      await leaveAfterPasswordChange(sessionId, 'password-changed');
+      await leaveEndedSession(sessionId, 'password-changed');
     } catch (error) {
       // A late answer for a session that already ended belongs to nobody.
       if (!mounted.current || currentSession()?.backend?.sessionId !== sessionId) return;
       if (errorCode(error) === 'STATE_CONFLICT') {
         intent.current = null;
-        await leaveAfterPasswordChange(sessionId, 'password-conflict');
+        await leaveEndedSession(sessionId, 'password-conflict');
         return;
       }
       if (isUncertainOutcome(error)) {
@@ -155,7 +155,7 @@ export function usePasswordChange() {
     if (!sessionId || leaving) return;
     setLeaving(true);
     intent.current = null;
-    await leaveAfterPasswordChange(sessionId, 'password-unconfirmed');
+    await leaveEndedSession(sessionId, 'password-unconfirmed');
   };
 
   return {
