@@ -1,6 +1,6 @@
 # Perfil del jugador en el móvil
 
-La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta y permite cambiar solo **nombre** y **apellidos**. El cambio de contraseña y la confirmación de identidad se documentan en [perfil-seguridad.md](perfil-seguridad.md). Lee y edita `/api/v1/me` con el access token de la sesión real. Sin API configurada muestra un aviso y ningún dato de perfil.
+La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta y permite cambiar solo **nombre** y **apellidos**. El cambio de contraseña y la confirmación de identidad se documentan en [perfil-seguridad.md](perfil-seguridad.md); los documentos legales y las aceptaciones, en [perfil-documentos.md](perfil-documentos.md). Lee y edita `/api/v1/me` con el access token de la sesión real. Sin API configurada muestra un aviso y ningún dato de perfil.
 
 > **Prueba real hecha a nivel de API. Prueba visual pendiente.** El cliente se probó contra un backend local con PostgreSQL desechable (resultado abajo). Falta recorrer la pantalla en un dispositivo. Ninguna prueba se hizo contra AWS.
 
