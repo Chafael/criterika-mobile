@@ -90,6 +90,7 @@ export default function RootLayout() {
           <Stack.Screen name="privacidad-nueva" />
           <Stack.Screen name="privacidad-solicitud" />
           <Stack.Screen name="exportar-datos" />
+          <Stack.Screen name="eliminar-cuenta" />
           <Stack.Screen name="avatar" />
           <Stack.Screen name="partida/[levelId]" />
           <Stack.Screen name="historial" />

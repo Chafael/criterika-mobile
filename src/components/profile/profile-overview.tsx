@@ -18,6 +18,7 @@ const openSessions = () => router.push('/sesiones');
 const openLegalDocuments = () => router.push('/documentos');
 const openPrivacy = () => router.push('/privacidad');
 const openExport = () => router.push('/exportar-datos');
+const openAccountDeletion = () => router.push('/eliminar-cuenta');
 const openAvatar = () => router.push('/avatar');
 
 /**
@@ -128,6 +129,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Exportar mis datos"
         subtitle="Descarga un archivo con tus datos"
         onPress={openExport}
+      />
+      <ActionItem
+        Icon={icons.lockReset}
+        title="Eliminar mi cuenta"
+        subtitle="Solicita la eliminación de tu cuenta y tus datos"
+        onPress={openAccountDeletion}
       />
       <ActionItem
         Icon={icons.refresh}

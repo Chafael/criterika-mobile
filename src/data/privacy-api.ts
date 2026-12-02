@@ -259,3 +259,28 @@ export async function addMyPrivacyMessage(
     replayed: headers.get('Idempotency-Replayed') === 'true',
   };
 }
+
+export type DeletionReceipt = { request: PrivacyReceipt; message: string };
+
+/**
+ * POST /me/deletion-requests. Opens the account's cancellation request, restricts
+ * the account and closes every session, including the one that sends it. It does
+ * not delete anything: the answer says so in its message. The same intent always
+ * reuses its key.
+ */
+export async function requestMyDeletion(
+  token: string,
+  input: { key: string },
+): Promise<{ receipt: DeletionReceipt; replayed: boolean }> {
+  const { value, headers } = await apiRequest('/me/deletion-requests', token, {
+    method: 'POST',
+    idempotencyKey: input.key,
+    body: { confirmarEliminacion: true },
+  });
+  const item = record(value);
+  if (item.cuentaRestringida !== true || item.sesionesRevocadas !== true) throw unexpected();
+  return {
+    receipt: { request: receipt(item.solicitud), message: filled(item.mensaje) },
+    replayed: headers.get('Idempotency-Replayed') === 'true',
+  };
+}

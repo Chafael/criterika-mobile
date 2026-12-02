@@ -55,4 +55,16 @@ export const signInNoticeAlerts: Record<SignInNotice, AlertContent> = {
     title: 'Sesión cerrada',
     message: 'Cerraste la sesión de este dispositivo. Inicia sesión de nuevo para seguir jugando.',
   },
+  'deletion-requested': {
+    tone: 'normal',
+    title: 'Solicitud de eliminación recibida',
+    message:
+      'Tu cuenta quedó restringida y se cerraron tus sesiones. La eliminación no es inmediata: una persona revisará tu solicitud.',
+  },
+  'deletion-unconfirmed': {
+    tone: 'danger',
+    title: 'No pudimos confirmar tu solicitud',
+    message:
+      'No sabemos si se registró. Si tu cuenta ya no te deja entrar, se registró; si puedes iniciar sesión, pídela de nuevo desde Perfil.',
+  },
 };

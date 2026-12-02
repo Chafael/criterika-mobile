@@ -346,7 +346,9 @@ export type SignInNotice =
   | 'password-changed'
   | 'password-unconfirmed'
   | 'password-conflict'
-  | 'session-revoked';
+  | 'session-revoked'
+  | 'deletion-requested'
+  | 'deletion-unconfirmed';
 let signInNotice: SignInNotice | null = null;
 
 export function peekSignInNotice(): SignInNotice | null {
@@ -357,8 +359,22 @@ export function clearSignInNotice() {
   signInNotice = null;
 }
 
+/**
+ * Publishes the notice of a session that already ended locally (its renewal
+ * found it revoked). It is ignored while any session is open, so a notice of
+ * one account is never shown for another.
+ */
+export function announceEndedSession(notice: SignInNotice) {
+  if (session !== null) return;
+  signInNotice = notice;
+}
+
 /** Notices for which the server already revoked this session: there is nothing to sign out. */
-const revokedByServer = new Set<SignInNotice>(['password-changed', 'session-revoked']);
+const revokedByServer = new Set<SignInNotice>([
+  'password-changed',
+  'session-revoked',
+  'deletion-requested',
+]);
 
 /**
  * Ends the local session of `sessionId` after the server ended it (password
