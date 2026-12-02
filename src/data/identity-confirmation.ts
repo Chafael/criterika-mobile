@@ -40,6 +40,12 @@ let waiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];
 let intent: { key: string; password: string } | null = null;
 let inFlight: Promise<void> | null = null;
 let epoch = 0;
+/**
+ * Retry-After the server asked for, kept apart from the dialog: closing and
+ * reopening it must not skip the wait. It belongs to one session and is
+ * dropped when the session changes or the wait is over.
+ */
+let limit: { sessionId: string; until: number } | null = null;
 const listeners = new Set<() => void>();
 
 function setState(next: IdentityConfirmationState) {
@@ -72,6 +78,15 @@ function settle(outcome: { ok: true } | { ok: false; error: unknown }) {
   pending.forEach((waiter) => (outcome.ok ? waiter.resolve() : waiter.reject(outcome.error)));
 }
 
+function activeLimit(sessionId: string): number | undefined {
+  if (!limit) return undefined;
+  if (limit.sessionId !== sessionId || Date.now() >= limit.until) {
+    limit = null;
+    return undefined;
+  }
+  return limit.until;
+}
+
 function isCurrentSession(sessionId: string) {
   return currentSession()?.backend?.sessionId === sessionId;
 }
@@ -81,7 +96,15 @@ function ask(sessionId: string): Promise<void> {
   if (state.status === 'asking' && state.sessionId !== sessionId)
     settle({ ok: false, error: new IdentityCancelledError() });
   const waiting = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
-  if (state.status !== 'asking') setState({ status: 'asking', sessionId, busy: false });
+  if (state.status !== 'asking') {
+    const retryAt = activeLimit(sessionId);
+    setState({
+      status: 'asking',
+      sessionId,
+      busy: false,
+      ...(retryAt === undefined ? {} : { problem: 'rate-limited' as const, retryAt }),
+    });
+  }
   return waiting;
 }
 
@@ -122,7 +145,7 @@ export function submitIdentityConfirmation(password: string): Promise<void> {
   if (inFlight) return inFlight;
   const asking = state;
   if (asking.status !== 'asking') return Promise.resolve();
-  if (asking.retryAt !== undefined && Date.now() < asking.retryAt) return Promise.resolve();
+  if (activeLimit(asking.sessionId) !== undefined) return Promise.resolve();
   if (intent?.password !== password) intent = { key: createIdempotencyKey(), password };
   const current = intent;
   const { sessionId } = asking;
@@ -132,12 +155,14 @@ export function submitIdentityConfirmation(password: string): Promise<void> {
     try {
       await sessionBoundRequest(sessionId, (token) => confirmIdentity(token, current));
       if (mine === epoch && state.status === 'asking' && state.sessionId === sessionId) {
+        limit = null;
         settle({ ok: true });
       }
     } catch (error) {
       if (mine !== epoch || state.status !== 'asking' || state.sessionId !== sessionId) return;
       if (errorCode(error) === 'AUTHENTICATION_REQUIRED') {
         // The session itself is gone; the operation cannot continue under it.
+        limit = null;
         settle({ ok: false, error });
         return;
       }
@@ -150,6 +175,7 @@ export function submitIdentityConfirmation(password: string): Promise<void> {
           : problem === 'rate-limited'
             ? DEFAULT_LIMIT_SECONDS
             : 0;
+      if (wait) limit = { sessionId, until: Date.now() + wait * 1000 };
       setState({
         status: 'asking',
         sessionId,
@@ -172,6 +198,7 @@ export function cancelIdentityConfirmation() {
 
 /** A pending confirmation never survives a sign-out or a change of account or session. */
 subscribeSession(() => {
+  if (limit && currentSession()?.backend?.sessionId !== limit.sessionId) limit = null;
   if (state.status !== 'asking') return;
   if (currentSession()?.backend?.sessionId !== state.sessionId) cancelIdentityConfirmation();
 });
@@ -181,6 +208,7 @@ export function resetIdentityConfirmationForTests() {
   waiters = [];
   intent = null;
   inFlight = null;
+  limit = null;
   epoch += 1;
   state = { status: 'idle' };
 }
