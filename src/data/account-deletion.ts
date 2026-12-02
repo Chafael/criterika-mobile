@@ -107,7 +107,9 @@ export function submitAccountDeletion(): Promise<void> {
       );
       if (mine !== generation) return;
       intent = null;
-      setState({ status: 'done', receipt });
+      if (!abandoned) return setState({ status: 'done', receipt });
+      setState({ status: 'idle' });
+      await settleRequested(own);
     } catch (error) {
       if (mine !== generation) return;
       const { problem, wait } = problemOf(error, current.unknown);
@@ -158,15 +160,20 @@ export function attachAccountDeletion() {
  * of unknown outcome is kept.
  */
 export function dismissAccountDeletion() {
-  if (state.status === 'submitting' || state.status === 'done') return;
+  if (state.status === 'submitting') {
+    abandoned = true;
+    return;
+  }
+  if (state.status === 'done') return;
   setState({ status: 'idle' });
 }
 
 subscribeSession(() => {
   const next = currentSession()?.backend?.sessionId ?? null;
-  if (next === ownSessionId || state.status === 'done') return;
+  if (next === ownSessionId) return;
   if (next === null && ownSessionId) {
     // The session of this very request ended: its renewal found it revoked.
+    if (state.status === 'done') announceEndedSession('deletion-requested');
     if (inFlight && intent?.unknown) {
       announceEndedSession('deletion-unconfirmed');
       return;

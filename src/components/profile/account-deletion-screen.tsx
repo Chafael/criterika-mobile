@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/primary-button';
 import {
+  attachAccountDeletion,
   dismissAccountDeletion,
   finishAccountDeletion,
   getAccountDeletion,
@@ -30,13 +31,13 @@ export function AccountDeletionScreen() {
   const state = useAccountDeletion();
   const [understood, setUnderstood] = useState(false);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    attachAccountDeletion();
+    return () => {
       if (getAccountDeletion().status === 'done') void finishAccountDeletion();
       else dismissAccountDeletion();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const retryAt = state.status === 'failed' ? state.retryAt : null;
   useRerenderAt(retryAt);
