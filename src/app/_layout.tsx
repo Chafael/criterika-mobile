@@ -75,6 +75,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={navigationTheme}>
       <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="confirmar-correo" />
         <Stack.Protected guard={session !== null} redirectTo="/inicio-sesion">
           <Stack.Screen name="(tabs)" />
           <Stack.Screen
