@@ -93,6 +93,10 @@ export type ApiRequest = {
   body?: unknown;
   /** Sent as Idempotency-Key; the same key must be reused for every retry of one intent. */
   idempotencyKey?: string;
+  /** Returns the body of a successful answer as text, unparsed (a download). Errors are still read as JSON. */
+  asText?: boolean;
+  /** Longer than the default for answers that are generated from the whole account. */
+  timeoutMs?: number;
 };
 export type ApiResponse = { value: unknown; status: number; headers: Headers };
 
@@ -104,11 +108,11 @@ export type ApiResponse = { value: unknown; status: number; headers: Headers };
 export async function apiRequest(
   path: string,
   token: string,
-  { method = 'GET', body, idempotencyKey }: ApiRequest = {},
+  { method = 'GET', body, idempotencyKey, asText = false, timeoutMs = REQUEST_TIMEOUT_MS }: ApiRequest = {},
 ): Promise<ApiResponse> {
   const url = `${apiRoot()}${path}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, {
       method,
@@ -122,7 +126,8 @@ export async function apiRequest(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
-    const value: unknown = await response.json().catch(() => null);
+    const raw = asText && response.ok ? await response.text() : null;
+    const value: unknown = raw ?? (await response.json().catch(() => null));
     if (!response.ok) {
       const problem = isRecord(value) ? value : {};
       const code =
