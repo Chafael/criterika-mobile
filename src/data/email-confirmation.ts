@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import { createIdempotencyKey } from '@/data/idempotency-key';
 import { authRequest, RegistrationError } from '@/data/registration-api';
+import { currentSession } from '@/data/session';
 
 /** Contract bounds of the single-use token (POST /privacy/email-confirmations). */
 const TOKEN_MIN = 32;
@@ -30,6 +31,12 @@ let state: EmailConfirmationState = { status: 'idle' };
 let intent: { key: string; token: string } | null = null;
 /** The token received from a link or typed, until it is sent or discarded. Never stored or logged. */
 let held: string | null = null;
+/**
+ * Session open when the current intent was created (null when there was none).
+ * It outlives the confirmation so finishing only ends that session, and it is
+ * kept across retries of the same intent.
+ */
+let origin: string | null = null;
 let inFlight: Promise<void> | null = null;
 let generation = 0;
 const listeners = new Set<() => void>();
@@ -88,10 +95,14 @@ export function receiveConfirmationToken(raw: string | null | undefined): boolea
   if (!token) {
     held = null;
     intent = null;
+    origin = null;
     setState({ status: 'failed', problem: 'malformed', retryAt: null });
     return false;
   }
-  if (intent && intent.token !== token) intent = null;
+  if (intent && intent.token !== token) {
+    intent = null;
+    origin = null;
+  }
   held = token;
   setState({ status: 'ready' });
   return true;
@@ -139,7 +150,10 @@ export function submitEmailConfirmation(): Promise<void> {
   if (!token || state.status === 'confirmed') return Promise.resolve();
   if (state.status === 'failed' && state.retryAt !== null && Date.now() < state.retryAt)
     return Promise.resolve();
-  if (!intent || intent.token !== token) intent = { key: createIdempotencyKey(), token };
+  if (!intent || intent.token !== token) {
+    intent = { key: createIdempotencyKey(), token };
+    origin = currentSession()?.backend?.sessionId ?? null;
+  }
   const current = intent;
   const mine = generation;
   setState({ status: 'confirming' });
@@ -170,6 +184,11 @@ export function submitEmailConfirmation(): Promise<void> {
   return task;
 }
 
+/** Session that was open when this confirmation was sent, or null if there was none. */
+export function confirmationOriginSession(): string | null {
+  return origin;
+}
+
 /** True while a token is held and can be sent again (a rate limit or an unknown outcome). */
 export function canRetryEmailConfirmation(): boolean {
   return held !== null || intent !== null;
@@ -180,6 +199,7 @@ export function discardEmailConfirmation() {
   generation += 1;
   held = null;
   intent = null;
+  origin = null;
   inFlight = null;
   setState({ status: 'idle' });
 }

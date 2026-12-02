@@ -2,7 +2,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { EmailConfirmationScreen } from '@/components/profile/email-confirmation-screen';
-import { resetEmailConfirmationForTests } from '@/data/email-confirmation';
+import {
+  confirmationOriginSession,
+  discardEmailConfirmation,
+  receiveConfirmationToken,
+  resetEmailConfirmationForTests,
+  submitEmailConfirmation,
+} from '@/data/email-confirmation';
 import * as playerAuth from '@/data/player-auth';
 import * as registrationApi from '@/data/registration-api';
 import * as session from '@/data/session';
@@ -108,5 +114,90 @@ describe('Pantalla de confirmación del correo rectificado', () => {
     );
     expect(session.peekSignInNotice()).toBeNull();
     expect(router.replace).toHaveBeenCalledWith('/inicio-sesion');
+  });
+
+  function pendingConfirmation() {
+    let resolve: (value: null) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    request.mockReturnValueOnce(
+      new Promise((done, fail) => {
+        resolve = done;
+        reject = fail;
+      }),
+    );
+    return { resolve, reject };
+  }
+  const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
+  const beto = () => liveSession('beto');
+  const stillBeto = () =>
+    expect(session.currentSession()?.backend?.sessionId).toBe(beto().backend?.sessionId);
+
+  it('una sesión que entra mientras se espera la respuesta no se cierra al finalizar', async () => {
+    startSessionForTests(liveSession('ana'));
+    params.mockReturnValue({ token: TOKEN });
+    const pending = pendingConfirmation();
+    await render(<EmailConfirmationScreen />);
+    await press('Confirmar correo');
+    startSessionForTests(beto());
+    await act(async () => pending.resolve(null));
+    await screen.findByText('Correo confirmado');
+    await press('Iniciar sesión');
+    await act(async () => undefined);
+
+    stillBeto();
+    expect(session.peekSignInNotice()).toBeNull();
+    expect(router.replace).toHaveBeenCalledWith('/inicio-sesion');
+  });
+
+  it('una confirmación iniciada sin sesión no cierra la que entra antes de finalizar', async () => {
+    params.mockReturnValue({ token: TOKEN });
+    await render(<EmailConfirmationScreen />);
+    await press('Confirmar correo');
+    await screen.findByText('Correo confirmado');
+    startSessionForTests(beto());
+    await press('Iniciar sesión');
+    await act(async () => undefined);
+
+    stillBeto();
+    expect(session.peekSignInNotice()).toBeNull();
+    expect(router.replace).toHaveBeenCalledWith('/inicio-sesion');
+  });
+
+  it('el reintento tras un cambio de sesión conserva clave, token y origen', async () => {
+    startSessionForTests(liveSession('ana'));
+    params.mockReturnValue({ token: TOKEN });
+    request.mockRejectedValueOnce(new registrationApi.RegistrationError('NETWORK_ERROR', true));
+    await render(<EmailConfirmationScreen />);
+    await press('Confirmar correo');
+    await screen.findByText(/No sabemos si el cambio se aplicó/);
+    expect(confirmationOriginSession()).toBe('session-ana');
+
+    startSessionForTests(beto());
+    await submitEmailConfirmation();
+    await screen.findByText('Correo confirmado');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+    expect(confirmationOriginSession()).toBe('session-ana');
+
+    await press('Iniciar sesión');
+    await act(async () => undefined);
+    stillBeto();
+  });
+
+  it('descartar la intención olvida el origen y la siguiente toma el suyo', async () => {
+    startSessionForTests(liveSession('ana'));
+    receiveConfirmationToken(TOKEN);
+    const first = pendingConfirmation();
+    const sending = submitEmailConfirmation();
+    expect(confirmationOriginSession()).toBe('session-ana');
+    discardEmailConfirmation();
+    expect(confirmationOriginSession()).toBeNull();
+    first.resolve(null);
+    await sending;
+
+    startSessionForTests(beto());
+    receiveConfirmationToken('c'.repeat(48));
+    await submitEmailConfirmation();
+    expect(confirmationOriginSession()).toBe('session-beto');
   });
 });

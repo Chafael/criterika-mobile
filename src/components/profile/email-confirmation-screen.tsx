@@ -5,13 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/primary-button';
 import {
+  confirmationOriginSession,
   discardEmailConfirmation,
   receiveConfirmationToken,
   submitEmailConfirmation,
   useEmailConfirmation,
 } from '@/data/email-confirmation';
 import { waitSeconds } from '@/data/privacy-store';
-import { currentSession, leaveEndedSession, signOut } from '@/data/session';
+import { leaveEndedSession } from '@/data/session';
 import { spacing, typography, useColors } from '@/theme';
 
 import { emailConfirmationProblemMessages } from './email-confirmation-messages';
@@ -53,10 +54,9 @@ export function EmailConfirmationScreen() {
   };
 
   const finish = async () => {
-    const open = currentSession();
+    const origin = confirmationOriginSession();
     discardEmailConfirmation();
-    if (open?.backend) await leaveEndedSession(open.backend.sessionId, 'session-revoked');
-    else if (open) await signOut();
+    if (origin) await leaveEndedSession(origin, 'session-revoked');
     router.replace('/inicio-sesion');
   };
 
