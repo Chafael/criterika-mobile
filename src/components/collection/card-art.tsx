@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { ProtectedImage } from '@/components/media/protected-image';
 import { icons } from '@/media';
 import { radii, useColors } from '@/theme';
 
@@ -7,10 +8,10 @@ type CardArtProps = {
   /** Card name, for the accessible description. */
   name: string;
   /**
-   * Media id the server authorized for this account, or null when the card or
-   * stage is not acquired. The id is never turned into a URL here: protected
-   * images are delivered by the authorized media route, which is not available
-   * yet, so an acquired image shows a neutral placeholder.
+   * Media id the server authorized for this account (`imagenBaseMediaId` or
+   * `imagenMediaId` of the collection), or null when the card or stage is not
+   * acquired. The id is never turned into a URL here: `ProtectedImage` reads
+   * the bytes from `GET /media/{mediaId}` with the session's Bearer.
    */
   mediaId: string | null;
   size?: number;
@@ -19,27 +20,41 @@ type CardArtProps = {
 /** Card or stage artwork. A locked card only shows a lock, never an image. */
 export function CardArt({ name, mediaId, size = 56 }: CardArtProps) {
   const colors = useColors();
-  const locked = mediaId === null;
-  return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={locked ? 'Carta bloqueada' : `Imagen de ${name}, aún no disponible`}
-      style={[
-        styles.frame,
-        {
-          width: size,
-          height: size * 1.4,
-          backgroundColor: locked ? colors.surfaceCard : colors.surfaceChip,
-          borderColor: locked ? colors.textSecondary : colors.tabActive,
-        },
-      ]}>
-      {locked ? (
+  const frame = { width: size, height: size * 1.4 };
+  if (mediaId === null) {
+    return (
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel="Carta bloqueada"
+        style={[
+          styles.frame,
+          frame,
+          { backgroundColor: colors.surfaceCard, borderColor: colors.textSecondary },
+        ]}>
         <icons.lock color={colors.textSecondary} />
-      ) : (
-        <icons.tabCartas color={colors.tabActive} />
-      )}
-    </View>
+      </View>
+    );
+  }
+  return (
+    <ProtectedImage
+      mediaId={mediaId}
+      accessibilityLabel={`Imagen de ${name}`}
+      style={[styles.frame, frame, { borderColor: colors.tabActive }]}
+      fallback={
+        <View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={`Imagen de ${name} no disponible`}
+          style={[
+            styles.frame,
+            frame,
+            { backgroundColor: colors.surfaceChip, borderColor: colors.tabActive },
+          ]}>
+          <icons.tabCartas color={colors.tabActive} />
+        </View>
+      }
+    />
   );
 }
 
