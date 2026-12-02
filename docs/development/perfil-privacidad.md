@@ -75,5 +75,6 @@ Resultado: pendiente de ejecutar por José. No se afirma que se haya corrido.
 ## Revisión
 
 - M24-1 y M24-2 (`d21b622`): las altas y los mensajes de privacidad se aíslan por sesión y conservan sus `Retry-After` por separado (`createRetryAt`, `messageRetryAt`).
+- M24-3: la respuesta tardía de un mensaje (éxito, `STATE_CONFLICT` o `RESOURCE_NOT_FOUND`) solo vuelve a leer su solicitud si sigue siendo el detalle seleccionado; si se abrió otra, conserva su detalle y su lectura en curso.
 - Regresiones en `privacy-store.test.ts`; fallan sin la corrección y pasan con ella.
 - Verificado con Jest. No verificado: dispositivo y backend real.
