@@ -5,7 +5,12 @@ import { EconomyError } from '@/data/economy-api';
 import { IdentityCancelledError, withRecentIdentity } from '@/data/identity-confirmation';
 import { createIdempotencyKey } from '@/data/idempotency-key';
 import { requestMyDeletion, type DeletionReceipt } from '@/data/privacy-api';
-import { currentSession, leaveEndedSession, subscribeSession } from '@/data/session';
+import {
+  announceEndedSession,
+  currentSession,
+  leaveEndedSession,
+  subscribeSession,
+} from '@/data/session';
 
 const DEFAULT_LIMIT_SECONDS = 60;
 
@@ -29,6 +34,8 @@ let state: AccountDeletionState = { status: 'idle' };
 let ownSessionId: string | null = null;
 let generation = 0;
 let inFlight: Promise<void> | null = null;
+/** The screen was left while the request was on its way; its result is settled without it. */
+let abandoned = false;
 /** Key of a request whose outcome is unknown; resent unchanged. Memory only. */
 let intent: { key: string; sessionId: string; unknown: boolean } | null = null;
 const listeners = new Set<() => void>();
@@ -91,6 +98,7 @@ export function submitAccountDeletion(): Promise<void> {
   const current = intent;
   const mine = ++generation;
   ownSessionId = own;
+  abandoned = false;
   setState({ status: 'submitting' });
   const task: Promise<void> = (async () => {
     try {
@@ -119,16 +127,36 @@ export function submitAccountDeletion(): Promise<void> {
   return task;
 }
 
+/**
+ * The server accepted the request and closed `sessionId`: drop the local
+ * session if it is still the open one, or leave the notice if it already
+ * ended. Another account's session is never touched.
+ */
+async function settleRequested(sessionId: string) {
+  if (currentSession()?.backend?.sessionId === sessionId)
+    await leaveEndedSession(sessionId, 'deletion-requested');
+  else announceEndedSession('deletion-requested');
+}
+
 /** The server already closed this session: drop the local one and go to sign-in. */
 export async function finishAccountDeletion() {
   if (state.status !== 'done' || !ownSessionId) return;
   const sessionId = ownSessionId;
   setState({ status: 'idle' });
   intent = null;
-  await leaveEndedSession(sessionId, 'deletion-requested');
+  await settleRequested(sessionId);
 }
 
-/** Closes a failure message. An answer still on its way is ignored; a key of unknown outcome is kept. */
+/** The screen is shown again: a request still on its way is followed by it. */
+export function attachAccountDeletion() {
+  abandoned = false;
+}
+
+/**
+ * The screen is left. A failure message is closed; a request on its way is not
+ * cancelled (the server may accept it) and is settled without the screen. A key
+ * of unknown outcome is kept.
+ */
 export function dismissAccountDeletion() {
   if (state.status === 'submitting' || state.status === 'done') return;
   setState({ status: 'idle' });
@@ -137,6 +165,13 @@ export function dismissAccountDeletion() {
 subscribeSession(() => {
   const next = currentSession()?.backend?.sessionId ?? null;
   if (next === ownSessionId || state.status === 'done') return;
+  if (next === null && ownSessionId) {
+    // The session of this very request ended: its renewal found it revoked.
+    if (inFlight && intent?.unknown) {
+      announceEndedSession('deletion-unconfirmed');
+      return;
+    }
+  }
   ownSessionId = next;
   generation += 1;
   intent = null;
@@ -149,6 +184,7 @@ export function resetAccountDeletionForTests() {
   generation += 1;
   inFlight = null;
   intent = null;
+  abandoned = false;
   ownSessionId = currentSession()?.backend?.sessionId ?? null;
   setState({ status: 'idle' });
 }
