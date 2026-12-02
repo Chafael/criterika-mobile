@@ -17,12 +17,7 @@ export const OWN_SESSIONS_PAGE_SIZE = 20;
 const DEFAULT_LIMIT_SECONDS = 5;
 
 export type RevokeProblem =
-  | 'not-found'
-  | 'rate-limited'
-  | 'uncertain'
-  | 'conflict'
-  | 'restricted'
-  | 'failed';
+  'not-found' | 'rate-limited' | 'uncertain' | 'conflict' | 'restricted' | 'failed';
 
 /** One revocation at a time, always of a session the list showed. */
 export type RevokeState =
@@ -44,6 +39,7 @@ export type LiveOwnSessions = {
   moreError: EconomyError | null;
   /** After a 429 of the list, no list request starts before this local time. */
   retryAt: number | null;
+  revokeRetryAt: number | null;
   revoke: RevokeState;
 };
 
@@ -59,6 +55,7 @@ const emptyLive: LiveOwnSessions = {
   more: 'idle',
   moreError: null,
   retryAt: null,
+  revokeRetryAt: null,
   revoke: { status: 'idle' },
 };
 
@@ -71,7 +68,7 @@ let sessionGeneration = 0;
 let queryGeneration = 0;
 /** Key and target of the revocation being tried; kept only while its outcome is unknown. */
 let intent: { sessionId: string; key: string } | null = null;
-let revoking: Promise<void> | null = null;
+let revoking: { promise: Promise<void>; session: number } | null = null;
 const listeners = new Set<() => void>();
 
 function setState(next: OwnSessionsState) {
@@ -98,6 +95,7 @@ function syncWithSession() {
   sessionGeneration += 1;
   queryGeneration += 1;
   intent = null;
+  revoking = null;
   setState(next ? emptyLive : { mode: 'demo' });
 }
 
@@ -195,10 +193,10 @@ export function listWaitSeconds(current: LiveOwnSessions, now = Date.now()): num
   return Math.ceil((current.retryAt - now) / 1000);
 }
 
-/** Seconds left before a failed revocation may be retried after a 429. */
-export function revokeWaitSeconds(revoke: RevokeState, now = Date.now()): number | undefined {
-  if (revoke.status !== 'failed' || revoke.retryAt === null || now >= revoke.retryAt) return undefined;
-  return Math.ceil((revoke.retryAt - now) / 1000);
+/** Seconds left before a revocation may be sent again after a 429, whatever dialog is open. */
+export function revokeWaitSeconds(current: LiveOwnSessions, now = Date.now()): number | undefined {
+  if (current.revokeRetryAt === null || now >= current.revokeRetryAt) return undefined;
+  return Math.ceil((current.revokeRetryAt - now) / 1000);
 }
 
 /** Opens the confirmation for one listed session. Ignored while a revocation runs. */
@@ -231,19 +229,19 @@ function problemOf(error: unknown): RevokeProblem {
  * sign-out cleanup, so the app goes back to the sign-in screen.
  */
 export function confirmRevokeSession(): Promise<void> {
-  if (revoking) return revoking;
+  if (revoking && revoking.session === sessionGeneration) return revoking.promise;
   if (state.mode !== 'live' || !ownSessionId) return Promise.resolve();
-  const { revoke } = state;
+  const { revoke, revokeRetryAt } = state;
   if (revoke.status !== 'confirming' && revoke.status !== 'failed') return Promise.resolve();
-  if (revoke.status === 'failed' && revoke.retryAt !== null && Date.now() < revoke.retryAt)
-    return Promise.resolve();
+  if (revokeRetryAt !== null && Date.now() < revokeRetryAt) return Promise.resolve();
   const { target } = revoke;
-  if (intent?.sessionId !== target.id) intent = { sessionId: target.id, key: createIdempotencyKey() };
+  if (intent?.sessionId !== target.id)
+    intent = { sessionId: target.id, key: createIdempotencyKey() };
   const input = intent;
   const own = ownSessionId;
   const session = sessionGeneration;
   update(() => ({ revoke: { status: 'revoking', target } }));
-  revoking = (async () => {
+  const task: Promise<void> = (async () => {
     try {
       await withRecentIdentity(own, () =>
         sessionBoundRequest(own, (token) => revokeMySession(token, input)),
@@ -256,6 +254,7 @@ export function confirmRevokeSession(): Promise<void> {
       }
       update((current) => ({
         items: current.items.filter((item) => item.id !== target.id),
+        revokeRetryAt: null,
         revoke: { status: 'revoked', target },
       }));
       // The server is the proof: read the list again instead of trusting the local removal.
@@ -283,14 +282,16 @@ export function confirmRevokeSession(): Promise<void> {
           problem === 'not-found'
             ? current.items.filter((item) => item.id !== target.id)
             : current.items,
+        revokeRetryAt: waitUntil(failure) ?? current.revokeRetryAt,
         revoke: { status: 'failed', target, problem, retryAt: waitUntil(failure) },
       }));
       if (problem === 'not-found') await loadFirstPage();
     }
   })().finally(() => {
-    revoking = null;
+    if (revoking?.promise === task) revoking = null;
   });
-  return revoking;
+  revoking = { promise: task, session };
+  return task;
 }
 
 export function getOwnSessionsState(): OwnSessionsState {

@@ -20,7 +20,6 @@ import {
   revokeWaitSeconds,
   useOwnSessions,
   type LiveOwnSessions,
-  type RevokeState,
 } from '@/data/own-sessions-store';
 import { icons } from '@/media';
 import { radii, shadows, spacing, typography, useColors } from '@/theme';
@@ -69,7 +68,9 @@ export function OwnSessionsScreen() {
           style={styles.back}>
           <icons.arrowBack color={colors.textPrimary} />
         </Pressable>
-        <Text accessibilityRole="header" style={[typography.headline, { color: colors.textPrimary }]}>
+        <Text
+          accessibilityRole="header"
+          style={[typography.headline, { color: colors.textPrimary }]}>
           Sesiones activas
         </Text>
       </View>
@@ -87,7 +88,7 @@ export function OwnSessionsScreen() {
           />
         )}
       />
-      {live ? <RevokeDialog revoke={live.revoke} /> : null}
+      {live ? <RevokeDialog state={live} /> : null}
     </View>
   );
 }
@@ -101,8 +102,8 @@ function ListHeader({ state }: { state: ReturnType<typeof useOwnSessions> }) {
     );
   const intro = (
     <Text style={[typography.body, { color: colors.textSecondary }]}>
-      Cerrar una sesión quita su acceso a tu cuenta. Solo mostramos lo que el servidor registra: cuándo
-      empezó y cuándo vence.
+      Cerrar una sesión quita su acceso a tu cuenta. Solo mostramos lo que el servidor registra:
+      cuándo empezó y cuándo vence.
     </Text>
   );
   if (state.status === 'error')
@@ -151,7 +152,11 @@ function ListFooter({ state }: { state: LiveOwnSessions }) {
   }
   if (state.nextCursor)
     return (
-      <PrimaryButton label="Cargar más sesiones" height={44} onPress={() => void loadMoreOwnSessions()} />
+      <PrimaryButton
+        label="Cargar más sesiones"
+        height={44}
+        onPress={() => void loadMoreOwnSessions()}
+      />
     );
   return null;
 }
@@ -177,8 +182,12 @@ function SessionRow({
         <Text style={[typography.label, { color: colors.textPrimary }]}>
           {session.current ? 'Este dispositivo' : 'Otra sesión'}
         </Text>
-        <Text style={[typography.body, { color: colors.textSecondary }]}>Iniciada el {started}</Text>
-        <Text style={[typography.caption, { color: colors.textSecondary }]}>Vence el {expires}</Text>
+        <Text style={[typography.body, { color: colors.textSecondary }]}>
+          Iniciada el {started}
+        </Text>
+        <Text style={[typography.caption, { color: colors.textSecondary }]}>
+          Vence el {expires}
+        </Text>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -194,9 +203,11 @@ function SessionRow({
   );
 }
 
-function RevokeDialog({ revoke }: { revoke: RevokeState }) {
+function RevokeDialog({ state }: { state: LiveOwnSessions }) {
+  const { revoke } = state;
   const identity = useIdentityConfirmation();
-  useRerenderAt(revoke.status === 'failed' ? revoke.retryAt : null);
+  useRerenderAt(state.revokeRetryAt);
+  const wait = revokeWaitSeconds(state);
   // The identity confirmation has its own dialog; two modals would stack.
   const visible = revoke.status !== 'idle' && identity.status !== 'asking';
   const confirm = () => void confirmRevokeSession();
@@ -208,8 +219,8 @@ function RevokeDialog({ revoke }: { revoke: RevokeState }) {
       <AlertDialog
         visible={visible}
         {...confirmCopy(revoke.target)}
-        primaryLabel={busy ? 'Cerrando…' : 'Cerrar sesión'}
-        primaryDisabled={busy}
+        primaryLabel={busy ? 'Cerrando…' : wait ? `Espera ${wait} s` : 'Cerrar sesión'}
+        primaryDisabled={busy || wait !== undefined}
         onPrimary={confirm}
         secondaryLabel={busy ? undefined : 'Cancelar'}
         onSecondary={busy ? undefined : cancelRevokeSession}
@@ -219,12 +230,23 @@ function RevokeDialog({ revoke }: { revoke: RevokeState }) {
   }
   if (revoke.status === 'revoked')
     return (
-      <AlertDialog visible={visible} {...revokedCopy} primaryLabel="Entendido" onPrimary={cancelRevokeSession} />
+      <AlertDialog
+        visible={visible}
+        {...revokedCopy}
+        primaryLabel="Entendido"
+        onPrimary={cancelRevokeSession}
+      />
     );
-  const wait = revokeWaitSeconds(revoke);
   const copy = revokeProblemCopy(revoke.problem, wait);
   if (!retryableProblems.has(revoke.problem))
-    return <AlertDialog visible={visible} {...copy} primaryLabel="Entendido" onPrimary={cancelRevokeSession} />;
+    return (
+      <AlertDialog
+        visible={visible}
+        {...copy}
+        primaryLabel="Entendido"
+        onPrimary={cancelRevokeSession}
+      />
+    );
   return (
     <AlertDialog
       visible={visible}

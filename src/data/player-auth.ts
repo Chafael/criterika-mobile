@@ -19,6 +19,13 @@ type StoredSession = {
 
 let memory: StoredSession | null = null;
 let activeRefresh: Promise<RegistrationSession> | null = null;
+let storageQueue: Promise<unknown> = Promise.resolve();
+
+function exclusive<T>(task: () => Promise<T>): Promise<T> {
+  const run = storageQueue.then(task, task);
+  storageQueue = run.catch(() => undefined);
+  return run;
+}
 
 async function write(value: StoredSession | null) {
   if (Platform.OS === 'web') {
@@ -65,12 +72,25 @@ async function read(): Promise<StoredSession | null> {
   }
 }
 
-export async function savePlayerSession(backend: RegistrationSession) {
-  await write({ api: apiRoot(), backend });
+async function replaceIfCurrent(sessionId: string, value: StoredSession | null) {
+  return exclusive(async () => {
+    const current = await read();
+    if (!current || current.backend.sessionId !== sessionId) return false;
+    await write(value);
+    return true;
+  });
 }
 
-export async function clearPlayerSession() {
-  await write(null);
+export function savePlayerSession(backend: RegistrationSession) {
+  return exclusive(() => write({ api: apiRoot(), backend }));
+}
+
+export async function clearPlayerSession(sessionId?: string) {
+  if (sessionId === undefined) {
+    await exclusive(() => write(null));
+    return;
+  }
+  await replaceIfCurrent(sessionId, null);
 }
 
 export async function loginPlayer(email: string, password: string, intention: string) {
@@ -85,24 +105,26 @@ export async function loginPlayer(email: string, password: string, intention: st
 /** Keeps the old token and its intention together until the rotated token is safely stored. */
 export async function refreshPlayerSession(): Promise<RegistrationSession | null> {
   if (activeRefresh) return activeRefresh;
-  const stored = await read();
+  const stored = await exclusive(read);
   if (!stored) return null;
   // Recheck after the asynchronous read so concurrent callers share one request.
   if (activeRefresh) return activeRefresh;
   activeRefresh = (async () => {
     const intent = stored.refreshIntent ?? { key: createRegistrationKey(), createdAt: Date.now() };
     if (Date.now() - intent.createdAt >= 4 * 60 * 1000 || Date.now() < intent.createdAt) {
-      await write(null);
+      await replaceIfCurrent(stored.backend.sessionId, null);
       throw new RegistrationError('REFRESH_RECOVERY_EXPIRED');
     }
-    if (!stored.refreshIntent) await write({ ...stored, refreshIntent: intent });
+    if (!stored.refreshIntent) {
+      await replaceIfCurrent(stored.backend.sessionId, { ...stored, refreshIntent: intent });
+    }
     try {
       const response = await authRequest('/auth/refresh', {
         key: intent.key,
         data: { refreshToken: stored.backend.refreshToken },
       });
       const backend = parsePlayerSession(response);
-      await write({ api: stored.api, backend });
+      await replaceIfCurrent(stored.backend.sessionId, { api: stored.api, backend });
       return backend;
     } catch (error) {
       if (
@@ -114,7 +136,7 @@ export async function refreshPlayerSession(): Promise<RegistrationSession | null
           'STATE_CONFLICT',
         ].includes(error.code)
       ) {
-        await write(null);
+        await replaceIfCurrent(stored.backend.sessionId, null);
       }
       throw error;
     }
@@ -133,5 +155,5 @@ export async function logoutPlayer(backend: RegistrationSession) {
     if (!(error instanceof RegistrationError) || error.code !== 'AUTHENTICATION_REQUIRED')
       throw error;
   }
-  await clearPlayerSession();
+  await clearPlayerSession(backend.sessionId);
 }
