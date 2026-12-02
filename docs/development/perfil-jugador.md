@@ -58,7 +58,7 @@ La intención vive solo en memoria y no guarda tokens.
 
 Pantallas de perfil `1:2328` y `119:2314`.
 
-- El avatar muestra las iniciales del nombre confirmado. `avatarMediaId` es un identificador, no una URL, y el móvil no arma direcciones con él.
+- El avatar muestra la foto protegida de `avatarMediaId` (ver `perfil-avatar.md`) y, si no hay foto, mientras carga o si no se puede mostrar, las iniciales del nombre confirmado. `avatarMediaId` es un identificador, no una URL: el móvil no arma direcciones públicas con él.
 - La fecha de nacimiento se muestra como fecha de calendario, sin pasar por zona horaria. "Miembro desde" y el fin de una suspensión son instantes y se muestran en el día local del dispositivo.
 - El estado de la cuenta usa etiquetas en español; si está suspendida y hay fecha, se agrega "hasta el …".
 
