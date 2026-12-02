@@ -64,6 +64,7 @@ export function PrivacyCenterScreen() {
 }
 
 function LiveHeader({ state }: { state: LivePrivacy }) {
+  const colors = useColors();
   useRerenderAt(state.help.retryAt);
   useRerenderAt(state.requests.retryAt);
   const { help, requests } = state;
@@ -83,6 +84,16 @@ function LiveHeader({ state }: { state: LivePrivacy }) {
         <LoadingState label="Cargando datos de privacidad" />
       )}
       <PrimaryButton label="Nueva solicitud" height={48} onPress={openForm} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Confirmar el correo nuevo de una rectificación"
+        onPress={() => router.push('/confirmar-correo')}
+        style={styles.link}>
+        <Text style={[typography.label, { color: colors.primary }]}>
+          Confirmar un correo nuevo con su código
+        </Text>
+        <icons.chevronForward color={colors.primary} />
+      </Pressable>
       <SectionTitle>MIS SOLICITUDES</SectionTitle>
       {requests.status === 'error' ? (
         <ErrorState
