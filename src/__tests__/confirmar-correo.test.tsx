@@ -15,7 +15,8 @@ import * as session from '@/data/session';
 import { resetSessionForTests, startSessionForTests } from '@/data/session';
 import { liveSession } from '@/test-utils/economy';
 
-jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => 'key-1' }));
+let mockKeys = 0;
+jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => `key-${++mockKeys}` }));
 jest.mock('expo-router', () => ({
   router: { setParams: jest.fn(), replace: jest.fn(), back: jest.fn() },
   useLocalSearchParams: jest.fn(),
@@ -28,6 +29,7 @@ describe('Pantalla de confirmación del correo rectificado', () => {
   let request: jest.SpyInstance;
 
   beforeEach(() => {
+    mockKeys = 0;
     jest.mocked(router.setParams).mockClear();
     jest.mocked(router.replace).mockClear();
     params.mockReturnValue({});
@@ -199,5 +201,95 @@ describe('Pantalla de confirmación del correo rectificado', () => {
     receiveConfirmationToken('c'.repeat(48));
     await submitEmailConfirmation();
     expect(confirmationOriginSession()).toBe('session-beto');
+  });
+
+  describe('tras un 429', () => {
+    const limited = (seconds = 1) =>
+      new registrationApi.RegistrationError('RATE_LIMITED', false, seconds);
+    let now = Date.parse('2026-12-01T18:00:00Z');
+    const advance = (seconds: number) => {
+      now += seconds * 1000;
+    };
+    const sent = () => request.mock.calls.map((call) => call[1]);
+
+    beforeEach(() => {
+      now = Date.parse('2026-12-01T18:00:00Z');
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+
+    it('A recibe 429 y B entra durante la espera: el reintento conserva clave, token y origen A', async () => {
+      startSessionForTests(liveSession('ana'));
+      receiveConfirmationToken(TOKEN);
+      request.mockRejectedValueOnce(limited()).mockResolvedValueOnce(null);
+      await submitEmailConfirmation();
+      startSessionForTests(beto());
+      advance(2);
+      await submitEmailConfirmation();
+
+      expect(sent()).toEqual([
+        { key: 'key-1', data: { token: TOKEN } },
+        { key: 'key-1', data: { token: TOKEN } },
+      ]);
+      expect(confirmationOriginSession()).toBe('session-ana');
+      await render(<EmailConfirmationScreen />);
+      await press('Iniciar sesión');
+      await act(async () => undefined);
+      stillBeto();
+      expect(session.peekSignInNotice()).toBeNull();
+    });
+
+    it('sin sesión al empezar, el origen sigue nulo aunque entre B durante la espera', async () => {
+      receiveConfirmationToken(TOKEN);
+      request.mockRejectedValueOnce(limited()).mockResolvedValueOnce(null);
+      await submitEmailConfirmation();
+      startSessionForTests(beto());
+      advance(2);
+      await submitEmailConfirmation();
+
+      expect(confirmationOriginSession()).toBeNull();
+      await render(<EmailConfirmationScreen />);
+      await press('Iniciar sesión');
+      await act(async () => undefined);
+      stillBeto();
+    });
+
+    it('otro 429 mantiene clave, token y origen, y no se reenvía antes de Retry-After', async () => {
+      startSessionForTests(liveSession('ana'));
+      receiveConfirmationToken(TOKEN);
+      request
+        .mockRejectedValueOnce(limited(30))
+        .mockRejectedValueOnce(limited(30))
+        .mockResolvedValueOnce(null);
+      await submitEmailConfirmation();
+      startSessionForTests(beto());
+      advance(10);
+      await submitEmailConfirmation();
+      expect(request).toHaveBeenCalledTimes(1);
+      advance(25);
+      await submitEmailConfirmation();
+      expect(request).toHaveBeenCalledTimes(2);
+      advance(31);
+      await submitEmailConfirmation();
+
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(new Set(sent().map((body) => JSON.stringify(body))).size).toBe(1);
+      expect(confirmationOriginSession()).toBe('session-ana');
+    });
+
+    it('descartar tras un 429 y empezar otra intención toma el contexto propio', async () => {
+      startSessionForTests(liveSession('ana'));
+      receiveConfirmationToken(TOKEN);
+      request.mockRejectedValueOnce(limited()).mockResolvedValueOnce(null);
+      await submitEmailConfirmation();
+      discardEmailConfirmation();
+      expect(confirmationOriginSession()).toBeNull();
+
+      startSessionForTests(beto());
+      receiveConfirmationToken('d'.repeat(48));
+      advance(2);
+      await submitEmailConfirmation();
+      expect(confirmationOriginSession()).toBe('session-beto');
+      expect(sent()[1]).toEqual({ key: 'key-2', data: { token: 'd'.repeat(48) } });
+    });
   });
 });

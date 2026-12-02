@@ -167,9 +167,9 @@ export function submitEmailConfirmation(): Promise<void> {
     } catch (error) {
       if (mine !== generation) return;
       const { problem, wait } = problemOf(error);
-      if (problem !== 'uncertain') {
+      if (problem !== 'uncertain' && problem !== 'rate-limited') {
         intent = null;
-        if (problem !== 'rate-limited') held = null;
+        held = null;
       }
       setState({
         status: 'failed',
