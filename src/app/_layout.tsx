@@ -75,6 +75,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={navigationTheme}>
       <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="confirmar-correo" />
         <Stack.Screen name="privacidad-externa" />
         <Stack.Screen name="privacidad-externa-nueva" />
         <Stack.Screen name="privacidad-externa-solicitud" />
@@ -91,6 +92,7 @@ export default function RootLayout() {
           <Stack.Screen name="privacidad" />
           <Stack.Screen name="privacidad-nueva" />
           <Stack.Screen name="privacidad-solicitud" />
+          <Stack.Screen name="exportar-datos" />
           <Stack.Screen name="avatar" />
           <Stack.Screen name="partida/[levelId]" />
           <Stack.Screen name="historial" />
