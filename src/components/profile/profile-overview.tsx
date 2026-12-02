@@ -16,6 +16,8 @@ const refresh = () => void loadProfile({ force: true });
 const openPasswordChange = () => router.push('/cambiar-contrasena');
 const openSessions = () => router.push('/sesiones');
 const openLegalDocuments = () => router.push('/documentos');
+const openPrivacy = () => router.push('/privacidad');
+const openAvatar = () => router.push('/avatar');
 
 /**
  * Profile summary of the tab: identity, read-only data and the entry to the
@@ -89,6 +91,14 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         onPress={startEditing}
       />
       <ActionItem
+        Icon={icons.personCheck}
+        title="Foto de perfil"
+        subtitle={
+          profile.avatarMediaId ? 'Cámbiala o quítala' : 'Opcional; si no hay, usamos tus iniciales'
+        }
+        onPress={openAvatar}
+      />
+      <ActionItem
         Icon={icons.lockReset}
         title="Cambiar contraseña"
         subtitle="Cierra todas tus sesiones al guardarla"
@@ -105,6 +115,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Documentos legales"
         subtitle="Términos, Aviso de privacidad y tus aceptaciones"
         onPress={openLegalDocuments}
+      />
+      <ActionItem
+        Icon={icons.shieldCheck}
+        title="Privacidad"
+        subtitle="Solicitudes de acceso, rectificación y más"
+        onPress={openPrivacy}
       />
       <ActionItem
         Icon={icons.refresh}

@@ -2,6 +2,7 @@ import type { FC } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { SvgProps } from 'react-native-svg';
 
+import { ProtectedImage } from '@/components/media/protected-image';
 import type { UserProfile } from '@/data/profile-api';
 import { icons } from '@/media';
 import { radii, shadows, spacing, typography, useColors } from '@/theme';
@@ -21,12 +22,8 @@ export function ProfileCard({ profile }: { profile: UserProfile }) {
   const palette = profilePalette(colors);
   return (
     <View style={[styles.card, { backgroundColor: palette.card }]}>
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={`Avatar de ${fullName(profile)}`}
-        style={[styles.avatar, { backgroundColor: palette.avatar }]}>
-        <Text style={[styles.initials, { color: colors.textPrimary }]}>{initials(profile)}</Text>
+      <View style={styles.avatarFrame}>
+        <ProfileAvatar profile={profile} />
         <View style={[styles.badge, { backgroundColor: colors.primary }]}>
           <icons.verified width={14} height={14} color={colors.onPrimary} />
         </View>
@@ -44,6 +41,32 @@ export function ProfileCard({ profile }: { profile: UserProfile }) {
         </Text>
       </View>
     </View>
+  );
+}
+
+/**
+ * The player's avatar from the protected media route, or the initials when
+ * there is none, it is loading, or it cannot be shown.
+ */
+export function ProfileAvatar({ profile }: { profile: UserProfile }) {
+  const colors = useColors();
+  const palette = profilePalette(colors);
+  const name = fullName(profile);
+  return (
+    <ProtectedImage
+      mediaId={profile.avatarMediaId}
+      accessibilityLabel={`Foto de perfil de ${name}`}
+      style={styles.avatar}
+      fallback={
+        <View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={`Avatar de ${name}`}
+          style={[styles.avatar, { backgroundColor: palette.avatar }]}>
+          <Text style={[styles.initials, { color: colors.textPrimary }]}>{initials(profile)}</Text>
+        </View>
+      }
+    />
   );
 }
 
@@ -87,7 +110,8 @@ export function ProfileDetails({ profile }: { profile: UserProfile }) {
       />
       <Detail Icon={icons.history} label="Miembro desde" value={memberSince(profile)} />
       <Text style={[typography.caption, { color: colors.textSecondary }]}>
-        El correo y la fecha de nacimiento no se cambian aquí: se rectifican desde privacidad.
+        El correo y la fecha de nacimiento no se cambian aquí: se rectifican con una solicitud en
+        Privacidad.
       </Text>
     </View>
   );
@@ -102,13 +126,13 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.block,
     boxShadow: shadows.card,
   },
+  avatarFrame: { marginBottom: spacing.md },
   avatar: {
     width: 96,
     height: 96,
     borderRadius: radii.full,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.md,
     boxShadow: shadows.raised,
   },
   initials: { ...typography.headline, fontSize: 32, lineHeight: 44 },

@@ -1,6 +1,6 @@
 # Perfil del jugador en el móvil
 
-La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta y permite cambiar solo **nombre** y **apellidos**. El cambio de contraseña y la confirmación de identidad se documentan en [perfil-seguridad.md](perfil-seguridad.md); los documentos legales y las aceptaciones, en [perfil-documentos.md](perfil-documentos.md). Lee y edita `/api/v1/me` con el access token de la sesión real. Sin API configurada muestra un aviso y ningún dato de perfil.
+La pestaña **Perfil** muestra los datos que el servidor confirma para la cuenta y permite cambiar solo **nombre** y **apellidos**. El cambio de contraseña y la confirmación de identidad se documentan en [perfil-seguridad.md](perfil-seguridad.md); los documentos legales y las aceptaciones, en [perfil-documentos.md](perfil-documentos.md); las solicitudes de privacidad, en [perfil-privacidad.md](perfil-privacidad.md). Lee y edita `/api/v1/me` con el access token de la sesión real. Sin API configurada muestra un aviso y ningún dato de perfil.
 
 > **Prueba real hecha a nivel de API. Prueba visual pendiente.** El cliente se probó contra un backend local con PostgreSQL desechable (resultado abajo). Falta recorrer la pantalla en un dispositivo. Ninguna prueba se hizo contra AWS.
 
@@ -58,7 +58,7 @@ La intención vive solo en memoria y no guarda tokens.
 
 Pantallas de perfil `1:2328` y `119:2314`.
 
-- El avatar muestra las iniciales del nombre confirmado. `avatarMediaId` es un identificador, no una URL, y el móvil no arma direcciones con él.
+- El avatar muestra la foto protegida de `avatarMediaId` (ver `perfil-avatar.md`) y, si no hay foto, mientras carga o si no se puede mostrar, las iniciales del nombre confirmado. `avatarMediaId` es un identificador, no una URL: el móvil no arma direcciones públicas con él.
 - La fecha de nacimiento se muestra como fecha de calendario, sin pasar por zona horaria. "Miembro desde" y el fin de una suspensión son instantes y se muestran en el día local del dispositivo.
 - El estado de la cuenta usa etiquetas en español; si está suspendida y hay fecha, se agrega "hasta el …".
 
