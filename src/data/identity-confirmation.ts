@@ -39,6 +39,7 @@ let waiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];
 /** Body and key of an uncertain confirmation, resent unchanged. Memory only. */
 let intent: { key: string; password: string } | null = null;
 let inFlight: Promise<void> | null = null;
+let epoch = 0;
 const listeners = new Set<() => void>();
 
 function setState(next: IdentityConfirmationState) {
@@ -65,12 +66,20 @@ function settle(outcome: { ok: true } | { ok: false; error: unknown }) {
   const pending = waiters;
   waiters = [];
   intent = null;
+  inFlight = null;
+  epoch += 1;
   setState({ status: 'idle' });
   pending.forEach((waiter) => (outcome.ok ? waiter.resolve() : waiter.reject(outcome.error)));
 }
 
+function isCurrentSession(sessionId: string) {
+  return currentSession()?.backend?.sessionId === sessionId;
+}
+
 function ask(sessionId: string): Promise<void> {
-  if (state.status === 'asking' && state.sessionId !== sessionId) settle({ ok: false, error: new IdentityCancelledError() });
+  if (!isCurrentSession(sessionId)) return Promise.reject(new IdentityCancelledError());
+  if (state.status === 'asking' && state.sessionId !== sessionId)
+    settle({ ok: false, error: new IdentityCancelledError() });
   const waiting = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
   if (state.status !== 'asking') setState({ status: 'asking', sessionId, busy: false });
   return waiting;
@@ -93,6 +102,7 @@ export async function withRecentIdentity<T>(
     } catch (error) {
       if (errorCode(error) !== 'REAUTHENTICATION_REQUIRED' || asked >= MAX_CONFIRMATIONS)
         throw error;
+      if (!isCurrentSession(sessionId)) throw new IdentityCancelledError();
       await ask(sessionId);
     }
   }
@@ -116,13 +126,16 @@ export function submitIdentityConfirmation(password: string): Promise<void> {
   if (intent?.password !== password) intent = { key: createIdempotencyKey(), password };
   const current = intent;
   const { sessionId } = asking;
+  const mine = epoch;
   setState({ status: 'asking', sessionId, busy: true });
-  inFlight = (async () => {
+  const task: Promise<void> = (async () => {
     try {
       await sessionBoundRequest(sessionId, (token) => confirmIdentity(token, current));
-      if (state.status === 'asking' && state.sessionId === sessionId) settle({ ok: true });
+      if (mine === epoch && state.status === 'asking' && state.sessionId === sessionId) {
+        settle({ ok: true });
+      }
     } catch (error) {
-      if (state.status !== 'asking' || state.sessionId !== sessionId) return;
+      if (mine !== epoch || state.status !== 'asking' || state.sessionId !== sessionId) return;
       if (errorCode(error) === 'AUTHENTICATION_REQUIRED') {
         // The session itself is gone; the operation cannot continue under it.
         settle({ ok: false, error });
@@ -146,9 +159,10 @@ export function submitIdentityConfirmation(password: string): Promise<void> {
       });
     }
   })().finally(() => {
-    inFlight = null;
+    if (inFlight === task) inFlight = null;
   });
-  return inFlight;
+  inFlight = task;
+  return task;
 }
 
 export function cancelIdentityConfirmation() {
@@ -167,5 +181,6 @@ export function resetIdentityConfirmationForTests() {
   waiters = [];
   intent = null;
   inFlight = null;
+  epoch += 1;
   state = { status: 'idle' };
 }
