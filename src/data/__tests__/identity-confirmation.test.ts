@@ -50,7 +50,10 @@ describe('Confirmación de identidad reutilizable', () => {
     await submitIdentityConfirmation('Mi contraseña 1!');
     await expect(running).resolves.toBe('ok');
     expect(operation).toHaveBeenCalledTimes(2);
-    expect(confirm).toHaveBeenCalledWith('token-ana', { key: 'key-1', password: 'Mi contraseña 1!' });
+    expect(confirm).toHaveBeenCalledWith('token-ana', {
+      key: 'key-1',
+      password: 'Mi contraseña 1!',
+    });
     expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
   });
 
@@ -97,7 +100,10 @@ describe('Confirmación de identidad reutilizable', () => {
     await flush();
 
     await submitIdentityConfirmation('Mi contraseña 1!');
-    expect(getIdentityConfirmation()).toMatchObject({ problem: 'rate-limited', retryAt: NOW + 20000 });
+    expect(getIdentityConfirmation()).toMatchObject({
+      problem: 'rate-limited',
+      retryAt: NOW + 20000,
+    });
     await submitIdentityConfirmation('Mi contraseña 1!');
     expect(confirm).toHaveBeenCalledTimes(1);
     cancelIdentityConfirmation();
@@ -160,5 +166,88 @@ describe('Confirmación de identidad reutilizable', () => {
     await submitIdentityConfirmation('Secreto muy largo 1!');
     expect(JSON.stringify(getIdentityConfirmation())).not.toContain('Secreto');
     cancelIdentityConfirmation();
+  });
+  it('un 403 tardío de la sesión anterior no abre el diálogo bajo la sesión nueva', async () => {
+    let fail!: (error: unknown) => void;
+    const operation = jest.fn(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const running = withRecentIdentity('session-ana', operation);
+    await flush();
+
+    startSessionForTests(liveSession('beto'));
+    fail(required());
+
+    await expect(running).rejects.toBeInstanceOf(IdentityCancelledError);
+    expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
+    expect(operation).toHaveBeenCalledTimes(1);
+  });
+
+  it('una respuesta vieja no desbloquea la confirmación nueva tras cancelar y reabrir', async () => {
+    let answer!: (value: typeof confirmed) => void;
+    confirm.mockImplementationOnce(
+      () =>
+        new Promise<typeof confirmed>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const first = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('primera');
+    const running = withRecentIdentity('session-ana', first);
+    await flush();
+    const sending = submitIdentityConfirmation('Mi contraseña 1!');
+    await flush();
+    cancelIdentityConfirmation();
+    await expect(running).rejects.toBeInstanceOf(IdentityCancelledError);
+
+    const second = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('segunda');
+    const reopened = withRecentIdentity('session-ana', second);
+    await flush();
+    expect(getIdentityConfirmation()).toMatchObject({ status: 'asking', busy: false });
+
+    answer(confirmed);
+    await sending;
+    await flush();
+    expect(getIdentityConfirmation()).toMatchObject({ status: 'asking', busy: false });
+    expect(second).toHaveBeenCalledTimes(1);
+
+    confirm.mockResolvedValueOnce(confirmed);
+    await submitIdentityConfirmation('Otra contraseña 2!');
+    await expect(reopened).resolves.toBe('segunda');
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('un error viejo no cambia el problema mostrado en la confirmación nueva', async () => {
+    let fail!: (error: unknown) => void;
+    confirm.mockImplementationOnce(
+      () =>
+        new Promise<typeof confirmed>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const running = withRecentIdentity('session-ana', jest.fn().mockRejectedValue(required()));
+    void running.catch(() => undefined);
+    await flush();
+    const sending = submitIdentityConfirmation('Mi contraseña 1!');
+    await flush();
+    cancelIdentityConfirmation();
+
+    const reopened = withRecentIdentity(
+      'session-ana',
+      jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('ok'),
+    );
+    await flush();
+    fail(new EconomyError('INVALID_CREDENTIALS', 401));
+    await sending;
+    expect(getIdentityConfirmation()).toEqual({
+      status: 'asking',
+      sessionId: 'session-ana',
+      busy: false,
+    });
+
+    cancelIdentityConfirmation();
+    await expect(reopened).rejects.toBeInstanceOf(IdentityCancelledError);
   });
 });

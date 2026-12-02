@@ -71,6 +71,7 @@ const listeners = new Set<() => void>();
 
 function setSession(next: Session | null) {
   session = next;
+  if (next) signInNotice = null;
   listeners.forEach((listener) => listener());
 }
 
@@ -308,6 +309,7 @@ export async function signOut() {
   if (signingOut) return;
   signingOut = true;
   generation += 1;
+  const ending = session;
   try {
     const backend = session?.backend;
     if (backend) {
@@ -324,10 +326,12 @@ export async function signOut() {
         }
       }
     }
-    pending = null;
-    loginIntent = null;
-    restoration = 'ready';
-    setSession(null);
+    if (session?.backend?.sessionId === ending?.backend?.sessionId) {
+      pending = null;
+      loginIntent = null;
+      restoration = 'ready';
+      setSession(null);
+    }
   } finally {
     signingOut = false;
     if (restoration === 'loading') {
@@ -374,13 +378,16 @@ export async function leaveEndedSession(sessionId: string, notice: SignInNotice)
   }
   if (session !== null && session.backend?.sessionId !== sessionId) return;
   generation += 1;
+  const mine = generation;
   pending = null;
   loginIntent = null;
   try {
-    await clearPlayerSession();
+    await clearPlayerSession(sessionId);
   } catch {
     // The stored refresh token is revoked or unusable; memory is cleared below.
   }
+  if (mine !== generation) return;
+  if (session !== null && session.backend?.sessionId !== sessionId) return;
   signInNotice = notice;
   restoration = 'ready';
   setSession(null);

@@ -191,6 +191,7 @@ function DocumentRow({
 /** Asks for a new acceptance only when the history does not cover the versions in force. */
 function AcceptanceBlock({ state }: { state: LiveLegal }) {
   const colors = useColors();
+  useRerenderAt(state.acceptRetryAt);
   const status = acceptanceStatus(state);
   if (status.kind === 'unknown') return null;
   if (status.kind === 'current')
@@ -204,7 +205,8 @@ function AcceptanceBlock({ state }: { state: LiveLegal }) {
     );
   const documents = state.documents.value!;
   const submitting = state.accept.status === 'submitting';
-  const ready = state.selection.terms && state.selection.privacy && !submitting;
+  const wait = waitSeconds(state.acceptRetryAt);
+  const ready = state.selection.terms && state.selection.privacy && !submitting && wait === undefined;
   return (
     <View style={[styles.consent, { backgroundColor: authColors.background }]}>
       <Text style={[typography.label, { color: authColors.textPrimary }]}>
@@ -221,7 +223,7 @@ function AcceptanceBlock({ state }: { state: LiveLegal }) {
         onChange={setAcceptanceSelection}
       />
       <PrimaryButton
-        label={submitting ? 'Registrando…' : 'Aceptar versiones vigentes'}
+        label={submitting ? 'Registrando…' : wait ? `Espera ${wait} s` : 'Aceptar versiones vigentes'}
         accessibilityLabel="Aceptar versiones vigentes"
         disabled={!ready}
         height={48}

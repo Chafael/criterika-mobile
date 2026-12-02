@@ -15,6 +15,7 @@ import {
   retryPrivacyRequests,
   sendPrivacyMessage,
   submitPrivacyRequest,
+  waitSeconds,
   type LivePrivacy,
 } from '@/data/privacy-store';
 import type { RegistrationDocuments } from '@/data/registration-api';
@@ -278,6 +279,79 @@ describe('Centro de privacidad del perfil', () => {
       expect(create).toHaveBeenLastCalledWith('token-beto', { key: 'key-2', body });
     });
 
+    it('la creación pendiente de otra sesión no bloquea la de la nueva', async () => {
+      const oldPending = deferred<{ receipt: typeof receipt; replayed: boolean }>();
+      create.mockReturnValueOnce(oldPending.promise);
+      const old = submitPrivacyRequest(body);
+
+      startSessionForTests(liveSession('beto'));
+      create.mockResolvedValueOnce({ receipt: { ...receipt, id: 'r2', folio: 'r2' }, replayed: false });
+      await submitPrivacyRequest(body);
+
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(create).toHaveBeenLastCalledWith('token-beto', { key: 'key-2', body });
+      expect(live().create).toMatchObject({ status: 'created', receipt: { id: 'r2' } });
+
+      oldPending.resolve({ receipt, replayed: false });
+      await old;
+      expect(live().create).toMatchObject({ status: 'created', receipt: { id: 'r2' } });
+    });
+
+    it('el final de la creación vieja no libera la creación en curso de la sesión nueva', async () => {
+      const oldPending = deferred<{ receipt: typeof receipt; replayed: boolean }>();
+      const newPending = deferred<{ receipt: typeof receipt; replayed: boolean }>();
+      create.mockReturnValueOnce(oldPending.promise).mockReturnValueOnce(newPending.promise);
+      const old = submitPrivacyRequest(body);
+
+      startSessionForTests(liveSession('beto'));
+      const fresh = submitPrivacyRequest(body);
+      oldPending.resolve({ receipt, replayed: false });
+      await old;
+      const again = submitPrivacyRequest(body);
+
+      expect(create).toHaveBeenCalledTimes(2);
+      newPending.resolve({ receipt, replayed: false });
+      await Promise.all([fresh, again]);
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    it('cerrar el aviso del 429 no permite reenviar antes de la espera', async () => {
+      create.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      await submitPrivacyRequest(body);
+
+      dismissPrivacySubmission();
+      await submitPrivacyRequest(body);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(waitSeconds(live().createRetryAt)).toBe(60);
+
+      await submitPrivacyRequest({ ...body, descripcion: 'Otro texto.' });
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('vencida la espera de la creación permite enviar de nuevo', async () => {
+      const now = jest.spyOn(Date, 'now');
+      create.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      await submitPrivacyRequest(body);
+      dismissPrivacySubmission();
+
+      now.mockReturnValue(NOW + 61_000);
+      create.mockResolvedValueOnce({ receipt, replayed: false });
+      await submitPrivacyRequest(body);
+
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(live().createRetryAt).toBeNull();
+    });
+
+    it('un resultado incierto cerrado y reabierto conserva su clave', async () => {
+      create.mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
+      await submitPrivacyRequest(body);
+      dismissPrivacySubmission();
+      create.mockResolvedValueOnce({ receipt, replayed: true });
+      await submitPrivacyRequest(body);
+
+      expect(create.mock.calls.map(([, input]) => input.key)).toEqual(['key-1', 'key-1']);
+    });
+
     it('carga las finalidades del aviso vigente para oposición y revocación', async () => {
       documents.mockResolvedValue({
         terminos: { id: 't', version: '1', contenidoMarkdown: '#', finalidades: [] },
@@ -325,6 +399,80 @@ describe('Centro de privacidad del perfil', () => {
 
       message.mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
       await sendPrivacyMessage('p1', 'Aclaración');
+      message.mockResolvedValueOnce({ message: sentMessage, replayed: true });
+      await sendPrivacyMessage('p1', 'Aclaración');
+
+      expect(message.mock.calls.map(([, input]) => input.key)).toEqual(['key-1', 'key-1']);
+    });
+
+    it('el mensaje pendiente de otra sesión no bloquea el de la nueva', async () => {
+      const oldPending = deferred<{ message: typeof sentMessage; replayed: boolean }>();
+      message.mockReturnValueOnce(oldPending.promise);
+      const old = sendPrivacyMessage('p1', 'Aclaración');
+
+      startSessionForTests(liveSession('beto'));
+      detail.mockResolvedValue(privacyCase('p2'));
+      await openPrivacyRequest('p2');
+      message.mockResolvedValueOnce({ message: sentMessage, replayed: false });
+      await expect(sendPrivacyMessage('p2', 'Otra aclaración')).resolves.toBe(true);
+
+      expect(message).toHaveBeenCalledTimes(2);
+      expect(message).toHaveBeenLastCalledWith('token-beto', {
+        requestId: 'p2',
+        key: 'key-2',
+        text: 'Otra aclaración',
+      });
+
+      oldPending.resolve({ message: sentMessage, replayed: false });
+      await expect(old).resolves.toBe(false);
+      expect(live().message).toEqual({ status: 'sent', requestId: 'p2' });
+    });
+
+    it('el final del mensaje viejo no libera el envío en curso de la sesión nueva', async () => {
+      const oldPending = deferred<{ message: typeof sentMessage; replayed: boolean }>();
+      const newPending = deferred<{ message: typeof sentMessage; replayed: boolean }>();
+      message.mockReturnValueOnce(oldPending.promise).mockReturnValueOnce(newPending.promise);
+      const old = sendPrivacyMessage('p1', 'Aclaración');
+
+      startSessionForTests(liveSession('beto'));
+      detail.mockResolvedValue(privacyCase('p2'));
+      await openPrivacyRequest('p2');
+      const fresh = sendPrivacyMessage('p2', 'Otra aclaración');
+      oldPending.resolve({ message: sentMessage, replayed: false });
+      await old;
+      const again = sendPrivacyMessage('p2', 'Otra aclaración');
+
+      expect(message).toHaveBeenCalledTimes(2);
+      newPending.resolve({ message: sentMessage, replayed: false });
+      await Promise.all([fresh, again]);
+      expect(message).toHaveBeenCalledTimes(2);
+    });
+
+    it('cerrar el aviso del 429 de un mensaje no permite reenviar antes de la espera', async () => {
+      message.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      await sendPrivacyMessage('p1', 'Aclaración');
+
+      dismissPrivacyMessage();
+      await expect(sendPrivacyMessage('p1', 'Aclaración')).resolves.toBe(false);
+      expect(message).toHaveBeenCalledTimes(1);
+      expect(waitSeconds(live().messageRetryAt)).toBe(60);
+    });
+
+    it('las esperas de creación y de mensajes son independientes', async () => {
+      create.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      await submitPrivacyRequest(body);
+      dismissPrivacySubmission();
+
+      message.mockResolvedValueOnce({ message: sentMessage, replayed: false });
+      await expect(sendPrivacyMessage('p1', 'Aclaración')).resolves.toBe(true);
+      expect(live().messageRetryAt).toBeNull();
+      expect(waitSeconds(live().createRetryAt)).toBe(60);
+    });
+
+    it('un resultado incierto de mensaje cerrado y reabierto conserva su clave', async () => {
+      message.mockRejectedValueOnce(new EconomyError('NETWORK_ERROR'));
+      await sendPrivacyMessage('p1', 'Aclaración');
+      dismissPrivacyMessage();
       message.mockResolvedValueOnce({ message: sentMessage, replayed: true });
       await sendPrivacyMessage('p1', 'Aclaración');
 

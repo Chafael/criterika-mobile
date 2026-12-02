@@ -69,6 +69,8 @@ export function PrivacyRequestFormScreen() {
 
   const live = state.mode === 'live' ? state : null;
   const submitting = live?.create.status === 'submitting';
+  useRerenderAt(live?.createRetryAt ?? null);
+  const wait = waitSeconds(live?.createRetryAt ?? null);
 
   function change(next: Partial<PrivacyRequestDraft>, cleared: DraftField[]) {
     setDraft((current) => ({ ...current, ...next }));
@@ -199,9 +201,9 @@ export function PrivacyRequestFormScreen() {
           onChangeText={(description) => change({ description }, ['description'])}
         />
         <PrimaryButton
-          label={submitting ? 'Enviando…' : 'Enviar solicitud'}
+          label={submitting ? 'Enviando…' : wait ? `Espera ${wait} s` : 'Enviar solicitud'}
           accessibilityLabel="Enviar solicitud"
-          disabled={submitting}
+          disabled={submitting || wait !== undefined}
           height={48}
           onPress={submit}
         />

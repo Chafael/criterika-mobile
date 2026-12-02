@@ -71,7 +71,9 @@ export type LivePrivacy = {
   /** Purposes of the notice in force, offered for OPOSICION and REVOCACION. */
   purposes: Loaded<RegistrationPurpose[]>;
   create: CreateState;
+  createRetryAt: number | null;
   message: MessageState;
+  messageRetryAt: number | null;
 };
 
 /** `demo`: the session did not come from the server, so there are no cases to read. */
@@ -94,7 +96,9 @@ const emptyLive = (): LivePrivacy => ({
   detail: { ...idle<PrivacyCase>(), requestId: null },
   purposes: idle(),
   create: { status: 'idle' },
+  createRetryAt: null,
   message: { status: 'idle' },
+  messageRetryAt: null,
 });
 
 let state: PrivacyStoreState = { mode: 'demo' };
@@ -108,8 +112,8 @@ let purposesGeneration = 0;
 /** Key and body of the request or message being tried; kept only while its outcome is unknown. */
 let createIntent: { key: string; body: PrivacyRequestBody } | null = null;
 let messageIntent: { key: string; requestId: string; text: string } | null = null;
-let creating: Promise<void> | null = null;
-let sending: Promise<boolean> | null = null;
+let creating: { promise: Promise<void>; session: number } | null = null;
+let sending: { promise: Promise<boolean>; session: number } | null = null;
 const listeners = new Set<() => void>();
 
 function setState(next: PrivacyStoreState) {
@@ -144,6 +148,8 @@ function syncWithSession() {
   purposesGeneration += 1;
   createIntent = null;
   messageIntent = null;
+  creating = null;
+  sending = null;
   setState(next ? emptyLive() : { mode: 'demo' });
 }
 
@@ -336,34 +342,41 @@ function createProblem(error: unknown): CreateProblem {
  * a new key. The server sets folio, dates and state.
  */
 export function submitPrivacyRequest(body: PrivacyRequestBody): Promise<void> {
-  if (creating) return creating;
+  if (creating && creating.session === sessionGeneration) return creating.promise;
   if (state.mode !== 'live' || !ownSessionId) return Promise.resolve();
-  const { create } = state;
-  if (create.status === 'failed' && limited(create.retryAt)) return Promise.resolve();
+  if (limited(state.createRetryAt)) return Promise.resolve();
   if (!createIntent || JSON.stringify(createIntent.body) !== JSON.stringify(body))
     createIntent = { key: createIdempotencyKey(), body };
   const input = createIntent;
   const own = ownSessionId;
   const session = sessionGeneration;
   update(() => ({ create: { status: 'submitting' } }));
-  creating = (async () => {
+  const task: Promise<void> = (async () => {
     try {
       const result = await sessionBoundRequest(own, (token) => createMyPrivacyRequest(token, input));
       if (session !== sessionGeneration) return;
       createIntent = null;
-      update(() => ({ create: { status: 'created', receipt: result.receipt } }));
+      update(() => ({
+        create: { status: 'created', receipt: result.receipt },
+        createRetryAt: null,
+      }));
       // The server is the proof: read the list again instead of adding the case locally.
       await loadFirstPage();
     } catch (error) {
       if (session !== sessionGeneration) return;
       const problem = createProblem(error);
       if (problem !== 'uncertain') createIntent = null;
-      update(() => ({ create: { status: 'failed', problem, retryAt: waitUntil(toError(error)) } }));
+      const wait = waitUntil(toError(error));
+      update((current) => ({
+        create: { status: 'failed', problem, retryAt: wait },
+        createRetryAt: wait ?? current.createRetryAt,
+      }));
     }
   })().finally(() => {
-    creating = null;
+    if (creating?.promise === task) creating = null;
   });
-  return creating;
+  creating = { promise: task, session };
+  return task;
 }
 
 /** Closes the result of a submission. One in flight is not interrupted. */
@@ -388,39 +401,41 @@ function messageProblem(error: unknown): MessageProblem {
  * server. Resolves `true` only when the server saved the message.
  */
 export function sendPrivacyMessage(requestId: string, raw: string): Promise<boolean> {
-  if (sending) return sending;
+  if (sending && sending.session === sessionGeneration) return sending.promise;
   const text = raw.trim();
   if (state.mode !== 'live' || !ownSessionId || !text) return Promise.resolve(false);
-  const { message } = state;
-  if (message.status === 'failed' && limited(message.retryAt)) return Promise.resolve(false);
+  if (limited(state.messageRetryAt)) return Promise.resolve(false);
   if (!messageIntent || messageIntent.requestId !== requestId || messageIntent.text !== text)
     messageIntent = { key: createIdempotencyKey(), requestId, text };
   const input = messageIntent;
   const own = ownSessionId;
   const session = sessionGeneration;
   update(() => ({ message: { status: 'sending', requestId } }));
-  sending = (async () => {
+  const task: Promise<boolean> = (async () => {
     try {
       await sessionBoundRequest(own, (token) => addMyPrivacyMessage(token, input));
       if (session !== sessionGeneration) return false;
       messageIntent = null;
-      update(() => ({ message: { status: 'sent', requestId } }));
+      update(() => ({ message: { status: 'sent', requestId }, messageRetryAt: null }));
       await openPrivacyRequest(requestId);
       return true;
     } catch (error) {
       if (session !== sessionGeneration) return false;
       const problem = messageProblem(error);
       if (problem !== 'uncertain') messageIntent = null;
-      update(() => ({
-        message: { status: 'failed', requestId, problem, retryAt: waitUntil(toError(error)) },
+      const wait = waitUntil(toError(error));
+      update((current) => ({
+        message: { status: 'failed', requestId, problem, retryAt: wait },
+        messageRetryAt: wait ?? current.messageRetryAt,
       }));
       if (problem === 'closed' || problem === 'not-found') await openPrivacyRequest(requestId);
       return false;
     }
   })().finally(() => {
-    sending = null;
+    if (sending?.promise === task) sending = null;
   });
-  return sending;
+  sending = { promise: task, session };
+  return task;
 }
 
 /** Closes the result of a message. One in flight is not interrupted. */

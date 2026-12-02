@@ -12,6 +12,7 @@ import {
   retryAcceptances,
   retryLegalDocuments,
   setAcceptanceSelection,
+  waitSeconds,
   type LiveLegal,
 } from '@/data/legal-documents-store';
 import type { RegistrationDocuments } from '@/data/registration-api';
@@ -23,7 +24,8 @@ let mockKeys = 0;
 jest.mock('@/data/idempotency-key', () => ({ createIdempotencyKey: () => `key-${++mockKeys}` }));
 
 const NOW = Date.parse('2026-11-29T18:00:00Z');
-const content = '# Documento\n\nTexto publicado por el servidor con la extensión mínima del contrato.';
+const content =
+  '# Documento\n\nTexto publicado por el servidor con la extensión mínima del contrato.';
 
 function documents(version: string, required = true): RegistrationDocuments {
   return {
@@ -60,7 +62,10 @@ function accepted(id: string, version: string): LegalAcceptance {
   };
 }
 
-const page = (items: LegalAcceptance[], nextCursor: string | null = null): LegalAcceptancesPage => ({
+const page = (
+  items: LegalAcceptance[],
+  nextCursor: string | null = null,
+): LegalAcceptancesPage => ({
   items,
   nextCursor,
 });
@@ -285,7 +290,10 @@ describe('Documentos y aceptaciones del perfil', () => {
       await confirmAcceptance();
       expect(create).toHaveBeenLastCalledWith('token-ana', {
         key: 'key-2',
-        body: expect.objectContaining({ terminosVersionId: 'terms-v4', avisoVersionId: 'notice-v4' }),
+        body: expect.objectContaining({
+          terminosVersionId: 'terms-v4',
+          avisoVersionId: 'notice-v4',
+        }),
       });
     });
 
@@ -303,7 +311,11 @@ describe('Documentos y aceptaciones del perfil', () => {
       setAcceptanceSelection(both);
 
       await confirmAcceptance();
-      expect(live().accept).toMatchObject({ status: 'failed', problem: 'rate-limited', retryAt: NOW + 5000 });
+      expect(live().accept).toMatchObject({
+        status: 'failed',
+        problem: 'rate-limited',
+        retryAt: NOW + 5000,
+      });
 
       await confirmAcceptance();
       expect(create).toHaveBeenCalledTimes(1);
@@ -317,6 +329,38 @@ describe('Documentos y aceptaciones del perfil', () => {
 
       dismissAcceptance();
       expect(live().accept).toEqual({ status: 'idle' });
+    });
+
+    it('cerrar el aviso del 429 no permite reenviar antes de la espera', async () => {
+      create.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      setAcceptanceSelection(both);
+      await confirmAcceptance();
+
+      dismissAcceptance();
+      await confirmAcceptance();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(waitSeconds(live().acceptRetryAt)).toBe(60);
+      expect(live().selection).toEqual(both);
+
+      setAcceptanceSelection({ terms: false, privacy: false });
+      setAcceptanceSelection(both);
+      await confirmAcceptance();
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('vencida la espera permite enviar de nuevo', async () => {
+      const now = jest.spyOn(Date, 'now');
+      create.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      setAcceptanceSelection(both);
+      await confirmAcceptance();
+      dismissAcceptance();
+
+      now.mockReturnValue(NOW + 61_000);
+      create.mockResolvedValueOnce({ acceptance: accepted('a3', 'v3'), replayed: false });
+      await confirmAcceptance();
+
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(live().acceptRetryAt).toBeNull();
     });
   });
 
@@ -358,6 +402,71 @@ describe('Documentos y aceptaciones del perfil', () => {
 
       expect(live().accept).toEqual({ status: 'idle' });
       expect(list).toHaveBeenCalledTimes(1);
+    });
+
+    it('la aceptación pendiente de otra sesión no bloquea la de la nueva', async () => {
+      current.mockResolvedValue(documents('v3'));
+      list.mockResolvedValue(page([accepted('a2', 'v2')]));
+      await openLegalDocuments();
+      const pending = deferred<{ acceptance: LegalAcceptance; replayed: boolean }>();
+      create.mockReturnValueOnce(pending.promise);
+      setAcceptanceSelection(both);
+      const old = confirmAcceptance();
+
+      startSessionForTests(liveSession('beto'));
+      await openLegalDocuments();
+      setAcceptanceSelection(both);
+      create.mockResolvedValueOnce({ acceptance: accepted('b1', 'v3'), replayed: false });
+      await confirmAcceptance();
+
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(create).toHaveBeenLastCalledWith('token-beto', expect.anything());
+      expect(live().accept).toMatchObject({ status: 'accepted' });
+
+      pending.resolve({ acceptance: accepted('a3', 'v3'), replayed: false });
+      await old;
+      expect(live().accept).toMatchObject({ status: 'accepted', acceptance: { id: 'b1' } });
+    });
+
+    it('el final de la promesa vieja no libera la aceptación en curso de la sesión nueva', async () => {
+      current.mockResolvedValue(documents('v3'));
+      list.mockResolvedValue(page([accepted('a2', 'v2')]));
+      await openLegalDocuments();
+      const oldPending = deferred<{ acceptance: LegalAcceptance; replayed: boolean }>();
+      const newPending = deferred<{ acceptance: LegalAcceptance; replayed: boolean }>();
+      create.mockReturnValueOnce(oldPending.promise).mockReturnValueOnce(newPending.promise);
+      setAcceptanceSelection(both);
+      const old = confirmAcceptance();
+
+      startSessionForTests(liveSession('beto'));
+      await openLegalDocuments();
+      setAcceptanceSelection(both);
+      const fresh = confirmAcceptance();
+      oldPending.resolve({ acceptance: accepted('a3', 'v3'), replayed: false });
+      await old;
+      const again = confirmAcceptance();
+
+      expect(create).toHaveBeenCalledTimes(2);
+      newPending.resolve({ acceptance: accepted('b1', 'v3'), replayed: false });
+      await Promise.all([fresh, again]);
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    it('la espera del 429 de otra sesión no bloquea a la nueva', async () => {
+      current.mockResolvedValue(documents('v3'));
+      list.mockResolvedValue(page([accepted('a2', 'v2')]));
+      await openLegalDocuments();
+      create.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      setAcceptanceSelection(both);
+      await confirmAcceptance();
+
+      startSessionForTests(liveSession('beto'));
+      await openLegalDocuments();
+      setAcceptanceSelection(both);
+      create.mockResolvedValueOnce({ acceptance: accepted('b1', 'v3'), replayed: false });
+      await confirmAcceptance();
+
+      expect(create).toHaveBeenCalledTimes(2);
     });
   });
 });

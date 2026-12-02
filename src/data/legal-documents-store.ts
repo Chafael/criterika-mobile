@@ -64,6 +64,7 @@ export type LiveLegal = {
   history: AcceptanceHistory;
   /** The two checkboxes of registration, for the documents on screen. */
   selection: ConsentSelection;
+  acceptRetryAt: number | null;
   accept: AcceptState;
 };
 
@@ -91,6 +92,7 @@ const emptyLive: LiveLegal = {
     retryAt: null,
   },
   selection: noSelection,
+  acceptRetryAt: null,
   accept: { status: 'idle' },
 };
 
@@ -102,7 +104,7 @@ let documentsGeneration = 0;
 let historyGeneration = 0;
 /** Key and body of the acceptance being tried; kept only while its outcome is unknown. */
 let intent: { key: string; body: AcceptanceBody } | null = null;
-let accepting: Promise<void> | null = null;
+let accepting: { promise: Promise<void>; session: number } | null = null;
 const listeners = new Set<() => void>();
 
 function setState(next: LegalState) {
@@ -134,6 +136,7 @@ function syncWithSession() {
   documentsGeneration += 1;
   historyGeneration += 1;
   intent = null;
+  accepting = null;
   setState(next ? emptyLive : { mode: 'demo' });
 }
 
@@ -324,11 +327,11 @@ function problemOf(error: unknown): AcceptProblem {
  * publication made meanwhile reloads the documents instead of accepting them unseen.
  */
 export function confirmAcceptance(): Promise<void> {
-  if (accepting) return accepting;
+  if (accepting && accepting.session === sessionGeneration) return accepting.promise;
   if (state.mode !== 'live' || !ownSessionId) return Promise.resolve();
-  const { accept, selection, documents } = state;
+  const { acceptRetryAt, selection, documents } = state;
   if (!selection.terms || !selection.privacy || !documents.value) return Promise.resolve();
-  if (accept.status === 'failed' && limited(accept.retryAt)) return Promise.resolve();
+  if (limited(acceptRetryAt)) return Promise.resolve();
   const body = acceptanceBody(documents.value);
   if (!intent || JSON.stringify(intent.body) !== JSON.stringify(body))
     intent = { key: createIdempotencyKey(), body };
@@ -336,13 +339,14 @@ export function confirmAcceptance(): Promise<void> {
   const own = ownSessionId;
   const session = sessionGeneration;
   update(() => ({ accept: { status: 'submitting' } }));
-  accepting = (async () => {
+  const task: Promise<void> = (async () => {
     try {
       const result = await sessionBoundRequest(own, (token) => createMyAcceptance(token, input));
       if (session !== sessionGeneration) return;
       intent = null;
       update(() => ({
         accept: { status: 'accepted', acceptance: result.acceptance },
+        acceptRetryAt: null,
         selection: noSelection,
       }));
       // The server is the proof: read the history again instead of adding it locally.
@@ -352,16 +356,18 @@ export function confirmAcceptance(): Promise<void> {
       const problem = problemOf(error);
       if (problem !== 'uncertain') intent = null;
       const failure = toError(error);
-      update(() => ({
+      update((current) => ({
         accept: { status: 'failed', problem, retryAt: waitUntil(failure) },
+        acceptRetryAt: waitUntil(failure) ?? current.acceptRetryAt,
         ...(problem === 'outdated' ? { selection: noSelection } : {}),
       }));
       if (problem === 'outdated') await loadDocuments();
     }
   })().finally(() => {
-    accepting = null;
+    if (accepting?.promise === task) accepting = null;
   });
-  return accepting;
+  accepting = { promise: task, session };
+  return task;
 }
 
 export function getLegalState(): LegalState {
