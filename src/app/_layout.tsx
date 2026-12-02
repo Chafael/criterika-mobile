@@ -75,6 +75,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={navigationTheme}>
       <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="confirmar-correo" />
         <Stack.Protected guard={session !== null} redirectTo="/inicio-sesion">
           <Stack.Screen name="(tabs)" />
           <Stack.Screen
@@ -88,6 +89,7 @@ export default function RootLayout() {
           <Stack.Screen name="privacidad" />
           <Stack.Screen name="privacidad-nueva" />
           <Stack.Screen name="privacidad-solicitud" />
+          <Stack.Screen name="exportar-datos" />
           <Stack.Screen name="eliminar-cuenta" />
           <Stack.Screen name="avatar" />
           <Stack.Screen name="partida/[levelId]" />
