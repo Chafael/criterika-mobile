@@ -86,3 +86,10 @@ La confirmación de identidad no tiene todavía una pantalla que la dispare en e
 - Verificado con Jest: clientes, store, pantalla, host y avisos de inicio de sesión, con `fetch` y sesión simulados. No se corrió contra un backend real.
 - No verificado: el guion de dispositivo, el lector de pantalla, la escala de fuente y Expo web.
 - Backend: no se encontró ningún defecto. El cambio de contraseña no guarda la respuesta para repetirla, pero el contrato lo cubre con la indicación de iniciar sesión o recuperar por correo.
+
+## Revisión
+
+- M21-1 (`69434fe`): el cierre local de sesión queda atado a la sesión que lo inició; un cierre tardío no cierra la sesión que se abrió después.
+- M21-2 (`1d480ac`): la respuesta de una confirmación de identidad de una sesión anterior se descarta y no confirma la sesión vigente.
+- Regresiones en `session-cierre-tardio.test.ts` e `identity-confirmation.test.ts`; fallan sin la corrección y pasan con ella.
+- Verificado con Jest. No verificado: dispositivo, lector de pantalla y backend real.
