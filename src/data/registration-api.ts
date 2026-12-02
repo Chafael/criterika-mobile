@@ -79,9 +79,14 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/**
+ * `write` makes it a POST with its idempotency key. A bearer `token` is sent
+ * only when the caller passes one explicitly (the privacy intake credential);
+ * this client never reads the player session.
+ */
 export async function authRequest(
   path: string,
-  write?: { key: string; data?: unknown; token?: string },
+  write?: { key?: string; data?: unknown; token?: string },
 ): Promise<unknown> {
   if (!registrationEnabled) throw new RegistrationError('API_NOT_CONFIGURED');
 
@@ -89,10 +94,12 @@ export async function authRequest(
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const response = await fetch(`${apiRoot()}${path}`, {
-      method: write ? 'POST' : 'GET',
+      method: write?.key ? 'POST' : 'GET',
       headers: {
         Accept: 'application/json, application/problem+json',
-        ...(write ? { 'Content-Type': 'application/json', 'Idempotency-Key': write.key } : {}),
+        ...(write?.key
+          ? { 'Content-Type': 'application/json', 'Idempotency-Key': write.key }
+          : {}),
         ...(write?.token ? { Authorization: `Bearer ${write.token}` } : {}),
       },
       body: write?.data === undefined ? undefined : JSON.stringify(write.data),
