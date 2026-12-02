@@ -42,7 +42,8 @@ export type PrivacyRequestsList = {
   retryAt: number | null;
 };
 
-export type CreateProblem = 'invalid' | 'pending' | 'rate-limited' | 'uncertain' | 'conflict' | 'failed';
+export type CreateProblem =
+  'invalid' | 'pending' | 'rate-limited' | 'uncertain' | 'conflict' | 'failed';
 export type CreateState =
   | { status: 'idle' }
   | { status: 'submitting' }
@@ -50,13 +51,7 @@ export type CreateState =
   | { status: 'created'; receipt: PrivacyReceipt };
 
 export type MessageProblem =
-  | 'invalid'
-  | 'closed'
-  | 'not-found'
-  | 'rate-limited'
-  | 'uncertain'
-  | 'conflict'
-  | 'failed';
+  'invalid' | 'closed' | 'not-found' | 'rate-limited' | 'uncertain' | 'conflict' | 'failed';
 export type MessageState =
   | { status: 'idle' }
   | { status: 'sending'; requestId: string }
@@ -172,7 +167,9 @@ async function loadHelp() {
   if (state.mode !== 'live' || limited(state.help.retryAt)) return;
   const session = sessionGeneration;
   const query = ++helpGeneration;
-  update((current) => ({ help: { ...current.help, status: 'loading', error: null, retryAt: null } }));
+  update((current) => ({
+    help: { ...current.help, status: 'loading', error: null, retryAt: null },
+  }));
   try {
     const value = await getPrivacyHelp();
     if (session !== sessionGeneration || query !== helpGeneration) return;
@@ -263,7 +260,9 @@ export function retryPrivacyRequests(): Promise<void> {
   const { requests } = state;
   if (requests.status === 'error') return loadFirstPage();
   if (requests.more === 'error')
-    return requests.moreError?.code === 'INVALID_CURSOR' ? loadFirstPage() : loadMorePrivacyRequests();
+    return requests.moreError?.code === 'INVALID_CURSOR'
+      ? loadFirstPage()
+      : loadMorePrivacyRequests();
   return Promise.resolve();
 }
 
@@ -307,7 +306,11 @@ export async function openPrivacyRequest(requestId: string): Promise<void> {
 /** Purposes of the notice in force; if they fail the form still works with a description. */
 export async function openPrivacyForm(): Promise<void> {
   syncWithSession();
-  if (state.mode !== 'live' || state.purposes.status === 'loading' || limited(state.purposes.retryAt))
+  if (
+    state.mode !== 'live' ||
+    state.purposes.status === 'loading' ||
+    limited(state.purposes.retryAt)
+  )
     return;
   const session = sessionGeneration;
   const query = ++purposesGeneration;
@@ -321,7 +324,12 @@ export async function openPrivacyForm(): Promise<void> {
     if (session !== sessionGeneration || query !== purposesGeneration) return;
     const failure = toError(error);
     update((current) => ({
-      purposes: { ...current.purposes, status: 'error', error: failure, retryAt: waitUntil(failure) },
+      purposes: {
+        ...current.purposes,
+        status: 'error',
+        error: failure,
+        retryAt: waitUntil(failure),
+      },
     }));
   }
 }
@@ -353,7 +361,9 @@ export function submitPrivacyRequest(body: PrivacyRequestBody): Promise<void> {
   update(() => ({ create: { status: 'submitting' } }));
   const task: Promise<void> = (async () => {
     try {
-      const result = await sessionBoundRequest(own, (token) => createMyPrivacyRequest(token, input));
+      const result = await sessionBoundRequest(own, (token) =>
+        createMyPrivacyRequest(token, input),
+      );
       if (session !== sessionGeneration) return;
       createIntent = null;
       update(() => ({
@@ -396,9 +406,15 @@ function messageProblem(error: unknown): MessageProblem {
   return 'failed';
 }
 
+/** Reads the case again only while it is still the selected detail; a late answer never changes the selection. */
+function refreshIfSelected(requestId: string): Promise<void> {
+  if (state.mode !== 'live' || state.detail.requestId !== requestId) return Promise.resolve();
+  return openPrivacyRequest(requestId);
+}
+
 /**
- * Adds a clarification to an own case and reads the case again from the
- * server. Resolves `true` only when the server saved the message.
+ * Adds a clarification to an own case and, if that case is still open, reads
+ * it again from the server. Resolves `true` only when the server saved the message.
  */
 export function sendPrivacyMessage(requestId: string, raw: string): Promise<boolean> {
   if (sending && sending.session === sessionGeneration) return sending.promise;
@@ -417,7 +433,7 @@ export function sendPrivacyMessage(requestId: string, raw: string): Promise<bool
       if (session !== sessionGeneration) return false;
       messageIntent = null;
       update(() => ({ message: { status: 'sent', requestId }, messageRetryAt: null }));
-      await openPrivacyRequest(requestId);
+      await refreshIfSelected(requestId);
       return true;
     } catch (error) {
       if (session !== sessionGeneration) return false;
@@ -428,7 +444,7 @@ export function sendPrivacyMessage(requestId: string, raw: string): Promise<bool
         message: { status: 'failed', requestId, problem, retryAt: wait },
         messageRetryAt: wait ?? current.messageRetryAt,
       }));
-      if (problem === 'closed' || problem === 'not-found') await openPrivacyRequest(requestId);
+      if (problem === 'closed' || problem === 'not-found') await refreshIfSelected(requestId);
       return false;
     }
   })().finally(() => {
