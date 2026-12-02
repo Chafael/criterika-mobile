@@ -16,6 +16,7 @@ const refresh = () => void loadProfile({ force: true });
 const openPasswordChange = () => router.push('/cambiar-contrasena');
 const openSessions = () => router.push('/sesiones');
 const openLegalDocuments = () => router.push('/documentos');
+const openPrivacy = () => router.push('/privacidad');
 
 /**
  * Profile summary of the tab: identity, read-only data and the entry to the
@@ -105,6 +106,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Documentos legales"
         subtitle="Términos, Aviso de privacidad y tus aceptaciones"
         onPress={openLegalDocuments}
+      />
+      <ActionItem
+        Icon={icons.shieldCheck}
+        title="Privacidad"
+        subtitle="Solicitudes de acceso, rectificación y más"
+        onPress={openPrivacy}
       />
       <ActionItem
         Icon={icons.refresh}
