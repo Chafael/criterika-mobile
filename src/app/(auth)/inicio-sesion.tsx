@@ -178,6 +178,15 @@ export default function InicioSesion() {
         </View>
       </View>
 
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => router.push('/privacidad-externa')}
+        style={styles.signUpLink}>
+        <Text style={[authTypography.fieldLabel, { color: authColors.link }]}>
+          Solicitudes de privacidad sin iniciar sesión
+        </Text>
+      </Pressable>
+
       <View style={styles.note}>
         <icons.lockNote width={10.667} height={14} color={authColors.success} />
         <Text style={[typography.caption, styles.noteText, { color: authColors.textFootnote }]}>
