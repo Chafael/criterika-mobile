@@ -89,7 +89,7 @@ function apiRoot() {
 const retryAfterStatuses = new Set([409, 429, 503]);
 
 export type ApiRequest = {
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   /** Sent as Idempotency-Key; the same key must be reused for every retry of one intent. */
   idempotencyKey?: string;

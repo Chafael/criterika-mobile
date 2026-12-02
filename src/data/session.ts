@@ -341,8 +341,12 @@ export async function signOut() {
   }
 }
 
-/** Why the sign-in screen opened after a password change; shown once there. */
-export type SignInNotice = 'password-changed' | 'password-unconfirmed' | 'password-conflict';
+/** Why the sign-in screen opened after the server ended this session; shown once there. */
+export type SignInNotice =
+  | 'password-changed'
+  | 'password-unconfirmed'
+  | 'password-conflict'
+  | 'session-revoked';
 let signInNotice: SignInNotice | null = null;
 
 export function peekSignInNotice(): SignInNotice | null {
@@ -353,16 +357,19 @@ export function clearSignInNotice() {
   signInNotice = null;
 }
 
+/** Notices for which the server already revoked this session: there is nothing to sign out. */
+const revokedByServer = new Set<SignInNotice>(['password-changed', 'session-revoked']);
+
 /**
- * Ends the local session of `sessionId` after a password change. When the
- * server confirmed the change every session is already revoked, so only the
+ * Ends the local session of `sessionId` after the server ended it (password
+ * change, revocation of this session). When the server confirmed it, only the
  * local credentials and state are dropped. Otherwise the existing sign-out is
  * tried first; if it cannot reach the server the local session is dropped
  * anyway, because it may already be revoked. Another session is never touched.
  */
-export async function leaveAfterPasswordChange(sessionId: string, notice: SignInNotice) {
+export async function leaveEndedSession(sessionId: string, notice: SignInNotice) {
   if (session?.backend?.sessionId !== sessionId) return;
-  if (notice !== 'password-changed') {
+  if (!revokedByServer.has(notice)) {
     try {
       await signOut();
     } catch {

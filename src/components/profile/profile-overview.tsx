@@ -14,6 +14,7 @@ import { saveMessage } from './profile-messages';
 
 const refresh = () => void loadProfile({ force: true });
 const openPasswordChange = () => router.push('/cambiar-contrasena');
+const openSessions = () => router.push('/sesiones');
 
 /**
  * Profile summary of the tab: identity, read-only data and the entry to the
@@ -91,6 +92,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Cambiar contraseña"
         subtitle="Cierra todas tus sesiones al guardarla"
         onPress={openPasswordChange}
+      />
+      <ActionItem
+        Icon={icons.shield}
+        title="Sesiones activas"
+        subtitle="Revisa y cierra tus sesiones"
+        onPress={openSessions}
       />
       <ActionItem
         Icon={icons.refresh}
