@@ -11,7 +11,7 @@ import {
   useEmailConfirmation,
 } from '@/data/email-confirmation';
 import { waitSeconds } from '@/data/privacy-store';
-import { currentSession, signOut } from '@/data/session';
+import { currentSession, leaveEndedSession, signOut } from '@/data/session';
 import { spacing, typography, useColors } from '@/theme';
 
 import { emailConfirmationProblemMessages } from './email-confirmation-messages';
@@ -53,8 +53,10 @@ export function EmailConfirmationScreen() {
   };
 
   const finish = async () => {
+    const open = currentSession();
     discardEmailConfirmation();
-    if (currentSession()) await signOut();
+    if (open?.backend) await leaveEndedSession(open.backend.sessionId, 'session-revoked');
+    else if (open) await signOut();
     router.replace('/inicio-sesion');
   };
 

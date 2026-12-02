@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 
 import { EmailConfirmationScreen } from '@/components/profile/email-confirmation-screen';
 import { resetEmailConfirmationForTests } from '@/data/email-confirmation';
+import * as playerAuth from '@/data/player-auth';
 import * as registrationApi from '@/data/registration-api';
 import * as session from '@/data/session';
 import { resetSessionForTests, startSessionForTests } from '@/data/session';
@@ -67,16 +68,45 @@ describe('Pantalla de confirmación del correo rectificado', () => {
     expect(await screen.findByText(/No encontramos un código válido/)).toBeOnTheScreen();
   });
 
-  it('con una sesión abierta, al terminar la cierra antes de ir a iniciar sesión', async () => {
-    startSessionForTests(liveSession('ana'));
-    const signOut = jest.spyOn(session, 'signOut').mockResolvedValue();
+  async function confirmWithSession(name: string) {
+    startSessionForTests(liveSession(name));
     params.mockReturnValue({ token: TOKEN });
     await render(<EmailConfirmationScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Confirmar correo' }));
     await screen.findByText('Correo confirmado');
+  }
+
+  it('con una sesión abierta y sin red, termina localmente y va a iniciar sesión', async () => {
+    await confirmWithSession('ana');
+    const logout = jest
+      .spyOn(playerAuth, 'refreshPlayerSession')
+      .mockRejectedValue(new registrationApi.RegistrationError('NETWORK_ERROR', true));
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
     await fireEvent.press(screen.getByRole('button', { name: 'Iniciar sesión' }));
     await act(async () => undefined);
-    expect(signOut).toHaveBeenCalledTimes(1);
+    process.off('unhandledRejection', unhandled);
+
+    expect(logout).not.toHaveBeenCalled();
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(session.currentSession()).toBeNull();
+    expect(session.peekSignInNotice()).toBe('session-revoked');
+    expect(router.replace).toHaveBeenCalledWith('/inicio-sesion');
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('una sesión nueva iniciada durante la limpieza no se cierra', async () => {
+    await confirmWithSession('ana');
+    jest.spyOn(playerAuth, 'clearPlayerSession').mockImplementation(async () => {
+      startSessionForTests(liveSession('beto'));
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Iniciar sesión' }));
+    await act(async () => undefined);
+
+    expect(session.currentSession()?.backend?.accessToken).toBe(
+      liveSession('beto').backend?.accessToken,
+    );
+    expect(session.peekSignInNotice()).toBeNull();
     expect(router.replace).toHaveBeenCalledWith('/inicio-sesion');
   });
 });
