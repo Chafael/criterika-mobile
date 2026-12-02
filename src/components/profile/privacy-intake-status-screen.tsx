@@ -12,6 +12,7 @@ import {
 } from '@/data/privacy-intake-store';
 import { spacing, typography, useColors } from '@/theme';
 
+import { EvidenceSection } from './evidence-section';
 import { intakeProblemMessages, intakeRequestNotFound } from './privacy-intake-messages';
 import { privacyDate, privacyDateTime, requestTypeLabels, stateLabels } from './privacy-messages';
 import { privacyStyles, ScreenHeader, useRerenderAt } from './privacy-ui';
@@ -63,6 +64,11 @@ export function PrivacyIntakeStatusScreen() {
               .
             </Text>
             <Text style={[typography.body, { color: colors.textPrimary }]}>{value.message}</Text>
+            <EvidenceSection
+              channel="intake"
+              requestId={value.id}
+              closed={value.state === 'COMPLETADA'}
+            />
           </View>
         ) : detail.status === 'error' ? (
           <View style={privacyStyles.gap}>
