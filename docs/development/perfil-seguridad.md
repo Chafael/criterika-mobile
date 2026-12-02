@@ -91,5 +91,6 @@ La confirmación de identidad no tiene todavía una pantalla que la dispare en e
 
 - M21-1 (`69434fe`): el cierre local de sesión queda atado a la sesión que lo inició; un cierre tardío no cierra la sesión que se abrió después.
 - M21-2 (`1d480ac`): la respuesta de una confirmación de identidad de una sesión anterior se descarta y no confirma la sesión vigente.
+- M21-3: el plazo de `Retry-After` de la confirmación de identidad se guarda aparte del diálogo y ligado a la sesión. Cerrar y reabrir no lo salta: el botón, la cuenta regresiva y el envío lo respetan. Cancelar sigue borrando la contraseña y rechazando a quienes esperaban; cambiar de sesión o confirmar con éxito lo descarta.
 - Regresiones en `session-cierre-tardio.test.ts` e `identity-confirmation.test.ts`; fallan sin la corrección y pasan con ella.
 - Verificado con Jest. No verificado: dispositivo, lector de pantalla y backend real.

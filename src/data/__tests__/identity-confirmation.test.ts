@@ -250,4 +250,129 @@ describe('Confirmación de identidad reutilizable', () => {
     cancelIdentityConfirmation();
     await expect(reopened).rejects.toBeInstanceOf(IdentityCancelledError);
   });
+  describe('plazo de Retry-After tras cerrar y reabrir', () => {
+    const rateLimited = async () => {
+      confirm.mockRejectedValueOnce(new EconomyError('RATE_LIMITED', 429, 60));
+      const first = withRecentIdentity('session-ana', jest.fn().mockRejectedValue(required()));
+      void first.catch(() => undefined);
+      await flush();
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      expect(getIdentityConfirmation()).toMatchObject({
+        problem: 'rate-limited',
+        retryAt: NOW + 60000,
+      });
+      cancelIdentityConfirmation();
+      await expect(first).rejects.toBeInstanceOf(IdentityCancelledError);
+    };
+    const reopen = async (result: string) => {
+      const operation = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce(result);
+      const running = withRecentIdentity('session-ana', operation);
+      await flush();
+      return { operation, running };
+    };
+
+    it('429, cancelar y reabrir en la misma sesión: el envío sigue bloqueado hasta el plazo', async () => {
+      await rateLimited();
+      const { operation, running } = await reopen('ok');
+      expect(getIdentityConfirmation()).toMatchObject({
+        status: 'asking',
+        busy: false,
+        retryAt: NOW + 60000,
+      });
+
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(operation).toHaveBeenCalledTimes(1);
+
+      (Date.now as jest.Mock).mockReturnValue(NOW + 60000);
+      confirm.mockResolvedValueOnce(confirmed);
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      await expect(running).resolves.toBe('ok');
+      expect(confirm).toHaveBeenCalledTimes(2);
+    });
+
+    it('cambiar la contraseña escrita no elimina la espera', async () => {
+      await rateLimited();
+      const { running } = await reopen('ok');
+      void running.catch(() => undefined);
+
+      await submitIdentityConfirmation('Otra contraseña 2!');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      cancelIdentityConfirmation();
+    });
+
+    it('cancelar borra la contraseña y la intención, pero rechaza a quienes esperaban y conserva el plazo', async () => {
+      await rateLimited();
+      const { running } = await reopen('ok');
+      void running.catch(() => undefined);
+      const waiting = withRecentIdentity('session-ana', jest.fn().mockRejectedValue(required()));
+      await flush();
+
+      cancelIdentityConfirmation();
+      await expect(running).rejects.toBeInstanceOf(IdentityCancelledError);
+      await expect(waiting).rejects.toBeInstanceOf(IdentityCancelledError);
+      expect(getIdentityConfirmation()).toEqual({ status: 'idle' });
+      expect(JSON.stringify(getIdentityConfirmation())).not.toContain('contraseña');
+
+      const again = await reopen('ok');
+      void again.running.catch(() => undefined);
+      expect(getIdentityConfirmation()).toMatchObject({ retryAt: NOW + 60000 });
+      cancelIdentityConfirmation();
+    });
+
+    it('otra cuenta no hereda la espera de la anterior', async () => {
+      await rateLimited();
+      startSessionForTests(liveSession('beto'));
+      const operation = jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('beto');
+      const running = withRecentIdentity('session-beto', operation);
+      await flush();
+      expect(getIdentityConfirmation()).toEqual({
+        status: 'asking',
+        sessionId: 'session-beto',
+        busy: false,
+      });
+
+      confirm.mockResolvedValueOnce(confirmed);
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      await expect(running).resolves.toBe('beto');
+    });
+
+    it('volver a la sesión anterior tras cambiar de cuenta no recupera la espera', async () => {
+      await rateLimited();
+      startSessionForTests(liveSession('beto'));
+      startSessionForTests(liveSession('ana'));
+      const { running } = await reopen('ok');
+      expect(getIdentityConfirmation()).not.toHaveProperty('retryAt');
+      confirm.mockResolvedValueOnce(confirmed);
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      await expect(running).resolves.toBe('ok');
+    });
+
+    it('confirmar con éxito después del plazo borra la espera', async () => {
+      await rateLimited();
+      (Date.now as jest.Mock).mockReturnValue(NOW + 60000);
+      const { running } = await reopen('ok');
+      expect(getIdentityConfirmation()).not.toHaveProperty('retryAt');
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      await expect(running).resolves.toBe('ok');
+    });
+
+    it('dos operaciones de la misma sesión comparten la confirmación sin duplicar peticiones', async () => {
+      await rateLimited();
+      const first = reopen('uno');
+      const second = withRecentIdentity(
+        'session-ana',
+        jest.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('dos'),
+      );
+      await flush();
+      await submitIdentityConfirmation('Mi contraseña 1!');
+      expect(confirm).toHaveBeenCalledTimes(1);
+
+      (Date.now as jest.Mock).mockReturnValue(NOW + 60000);
+      confirm.mockResolvedValueOnce(confirmed);
+      await Promise.all([submitIdentityConfirmation('Mi contraseña 1!'), flush()]);
+      await expect(Promise.all([(await first).running, second])).resolves.toEqual(['uno', 'dos']);
+      expect(confirm).toHaveBeenCalledTimes(2);
+    });
+  });
 });
