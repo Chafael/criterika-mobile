@@ -346,7 +346,9 @@ export type SignInNotice =
   | 'password-changed'
   | 'password-unconfirmed'
   | 'password-conflict'
-  | 'session-revoked';
+  | 'session-revoked'
+  | 'deletion-requested'
+  | 'deletion-unconfirmed';
 let signInNotice: SignInNotice | null = null;
 
 export function peekSignInNotice(): SignInNotice | null {
@@ -358,7 +360,11 @@ export function clearSignInNotice() {
 }
 
 /** Notices for which the server already revoked this session: there is nothing to sign out. */
-const revokedByServer = new Set<SignInNotice>(['password-changed', 'session-revoked']);
+const revokedByServer = new Set<SignInNotice>([
+  'password-changed',
+  'session-revoked',
+  'deletion-requested',
+]);
 
 /**
  * Ends the local session of `sessionId` after the server ended it (password

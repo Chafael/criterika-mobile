@@ -17,6 +17,7 @@ const openPasswordChange = () => router.push('/cambiar-contrasena');
 const openSessions = () => router.push('/sesiones');
 const openLegalDocuments = () => router.push('/documentos');
 const openPrivacy = () => router.push('/privacidad');
+const openAccountDeletion = () => router.push('/eliminar-cuenta');
 const openAvatar = () => router.push('/avatar');
 
 /**
@@ -121,6 +122,12 @@ export function ProfileOverview({ state }: { state: ProfileState }) {
         title="Privacidad"
         subtitle="Solicitudes de acceso, rectificación y más"
         onPress={openPrivacy}
+      />
+      <ActionItem
+        Icon={icons.lockReset}
+        title="Eliminar mi cuenta"
+        subtitle="Solicita la eliminación de tu cuenta y tus datos"
+        onPress={openAccountDeletion}
       />
       <ActionItem
         Icon={icons.refresh}
