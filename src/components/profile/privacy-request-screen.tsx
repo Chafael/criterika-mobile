@@ -48,7 +48,7 @@ export function PrivacyRequestScreen() {
 
   let body;
   if (!live) body = <DemoNotice message="Las solicitudes de privacidad se consultan con una cuenta del servidor." />;
-  else if (detail?.value) body = <CaseDetail item={detail.value} message={live.message} />;
+  else if (detail?.value) body = <CaseDetail item={detail.value} message={live.message} retryAt={live.messageRetryAt} />;
   else if (detail?.status === 'error')
     body = (
       <ErrorState
@@ -91,7 +91,15 @@ function Line({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CaseDetail({ item, message }: { item: PrivacyCase; message: MessageState }) {
+function CaseDetail({
+  item,
+  message,
+  retryAt,
+}: {
+  item: PrivacyCase;
+  message: MessageState;
+  retryAt: number | null;
+}) {
   const colors = useColors();
   const card = [privacyStyles.card, styles.raised, { backgroundColor: colors.surfaceRaised }];
   return (
@@ -156,15 +164,25 @@ function CaseDetail({ item, message }: { item: PrivacyCase; message: MessageStat
           La solicitud está completada; ya no admite mensajes.
         </Text>
       ) : (
-        <MessageComposer requestId={item.id} message={message} />
+        <MessageComposer requestId={item.id} message={message} retryAt={retryAt} />
       )}
     </View>
   );
 }
 
-function MessageComposer({ requestId, message }: { requestId: string; message: MessageState }) {
+function MessageComposer({
+  requestId,
+  message,
+  retryAt,
+}: {
+  requestId: string;
+  message: MessageState;
+  retryAt: number | null;
+}) {
   const [text, setText] = useState('');
   const sending = message.status === 'sending';
+  useRerenderAt(retryAt);
+  const wait = waitSeconds(retryAt);
 
   // A message the server saved clears the box; a failed one keeps it to retry with the same key.
   function send() {
@@ -184,9 +202,9 @@ function MessageComposer({ requestId, message }: { requestId: string; message: M
         onChangeText={setText}
       />
       <PrimaryButton
-        label={sending ? 'Enviando…' : 'Enviar mensaje'}
+        label={sending ? 'Enviando…' : wait ? `Espera ${wait} s` : 'Enviar mensaje'}
         accessibilityLabel="Enviar mensaje"
-        disabled={sending || !text.trim()}
+        disabled={sending || !text.trim() || wait !== undefined}
         height={44}
         onPress={send}
       />
