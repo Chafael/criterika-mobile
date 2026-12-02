@@ -65,3 +65,9 @@ Resultado: pendiente de ejecutar por José. No se afirma que se haya corrido.
 - Typecheck, lint y Jest completos en local; sin backend real ni dispositivo.
 - No se consulta el texto exacto de versiones anteriores porque el backend no expone `GET /legal/documents/{documentVersionId}`.
 - La aceptación concurrente con una nueva publicación la resuelve el backend con `409 LEGAL_VERSION_OUTDATED`; el móvil solo se prueba con esa respuesta simulada y en el paso 6 del guion.
+
+## Revisión
+
+- M23-1 y M23-2 (`c2a748f`): la aceptación legal se aísla por sesión y conserva el `Retry-After` por operación fuera del resultado visible.
+- Regresiones en `legal-documents-store.test.ts`; fallan sin la corrección y pasan con ella.
+- Verificado con Jest. No verificado: dispositivo y backend real.

@@ -71,3 +71,9 @@ Resultado: pendiente de ejecutar por José. No se afirma que se haya corrido.
 - Typecheck, lint y Jest completos en local; sin backend real ni dispositivo.
 - El `422` del servidor no se asigna a campos: el transporte común no expone `errors[]`. Se valida antes de enviar con las mismas reglas y se conserva lo escrito.
 - El canal externo, los adjuntos y la confirmación del correo rectificado (P5), así como la exportación y la eliminación (P6), quedan fuera de este bloque.
+
+## Revisión
+
+- M24-1 y M24-2 (`d21b622`): las altas y los mensajes de privacidad se aíslan por sesión y conservan sus `Retry-After` por separado (`createRetryAt`, `messageRetryAt`).
+- Regresiones en `privacy-store.test.ts`; fallan sin la corrección y pasan con ella.
+- Verificado con Jest. No verificado: dispositivo y backend real.

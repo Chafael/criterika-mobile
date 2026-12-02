@@ -62,3 +62,10 @@ Resultado: pendiente de ejecutar por José. No se afirma que se haya corrido.
 
 - Typecheck, lint y Jest completos en local; sin backend real ni dispositivo.
 - La pérdida de acceso real de la sesión revocada la garantiza el backend (`revokeOwned` + guardas) y se comprueba en el paso 4 del guion; en el móvil solo se verifica que la lista vuelva a leerse del servidor.
+
+## Revisión
+
+- M22-1 y M22-2 (`a5aaf78`): la revocación de una sesión propia se aísla por sesión y conserva el `Retry-After` fuera del resultado visible, de modo que la cuenta regresiva sobrevive a una nueva sesión o a otro mensaje.
+- `1bdfa03` adapta las regresiones del cierre tardío al nombre `leaveEndedSession`.
+- Regresiones en `own-sessions-store.test.ts`; fallan sin la corrección y pasan con ella.
+- Verificado con Jest. No verificado: dispositivo y backend real.
