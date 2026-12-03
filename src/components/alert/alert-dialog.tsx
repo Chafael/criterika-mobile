@@ -6,6 +6,8 @@ import { AlertCard, type AlertContent } from './alert-card';
 
 type AlertDialogProps = AlertContent & {
   visible: boolean;
+  testID?: string;
+  primaryTestID?: string;
   primaryLabel: string;
   onPrimary: () => void;
   primaryDisabled?: boolean;
@@ -21,6 +23,7 @@ type AlertDialogProps = AlertContent & {
  */
 export function AlertDialog({
   visible,
+  testID,
   onRequestClose,
   onPrimary,
   onSecondary,
@@ -32,6 +35,7 @@ export function AlertDialog({
       transparent
       animationType="fade"
       statusBarTranslucent
+      testID={testID}
       onRequestClose={onRequestClose ?? onSecondary ?? onPrimary}>
       <View style={styles.root}>
         <View accessibilityViewIsModal style={styles.card}>

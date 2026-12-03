@@ -99,7 +99,7 @@ export function LevelPreviewSheet({
 
                 {onStart && (
                   <PrimaryButton
-                    label={level.status === 'completed' ? 'Practicar nivel' : 'Iniciar nivel'}
+                    label={level.status === 'completed' ? 'Volver a jugar' : 'Jugar'}
                     onPress={onStart}
                   />
                 )}

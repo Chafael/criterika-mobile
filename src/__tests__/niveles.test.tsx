@@ -32,7 +32,7 @@ describe('Pantalla Niveles', () => {
     expect(screen.getByText('UNIDAD 2 · NIVEL 3')).toBeOnTheScreen();
     expect(screen.getByText('5 actividades en este nivel')).toBeOnTheScreen();
     expect(screen.getByText('+150 gemas')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Iniciar nivel' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Jugar' })).toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Ahora no' }));
 

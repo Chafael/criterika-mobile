@@ -23,6 +23,7 @@ export type PrimaryButtonPalette = {
 type PrimaryButtonProps = {
   label: string;
   onPress: () => void;
+  testID?: string;
   style?: StyleProp<ViewStyle>;
   accessibilityHint?: string;
   /** Spoken name when the visible label alone is not enough. Defaults to `label`. */
@@ -47,6 +48,7 @@ type PrimaryButtonProps = {
 export function PrimaryButton({
   label,
   onPress,
+  testID,
   style,
   accessibilityHint,
   accessibilityLabel,
@@ -85,6 +87,7 @@ export function PrimaryButton({
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
       disabled={disabled}
+      testID={testID}
       onPress={onPress}
       onPressIn={() => animateTo(pressMotion.depth)}
       onPressOut={() => animateTo(0)}

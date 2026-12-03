@@ -292,7 +292,9 @@ describe('Juego con el servidor', () => {
     await renderRouter(routes);
     await press(/Nivel 1: Ética aplicada/);
     await press('Ir al nivel');
-    const start = await screen.findByRole('button', { name: 'Iniciar nivel' });
+    const start = await screen.findByRole('button', { name: 'Jugar' });
+    expect(screen.queryByRole('button', { name: 'Ver último resultado' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Volver al camino' })).toBeNull();
     await act(async () => {
       const first = fireEvent.press(start);
       const second = fireEvent.press(start);
@@ -431,7 +433,7 @@ describe('Juego con el servidor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'El servidor todavía no tiene disponible este flujo de juego.',
     );
-    expect(screen.queryByRole('button', { name: 'Iniciar nivel' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Jugar' })).toBeNull();
     expect(fetcher.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
   });
 
@@ -560,7 +562,7 @@ describe('Juego con el servidor', () => {
     });
 
     await renderRouter(routes, { initialUrl: '/partida/' + levelId });
-    await press('Iniciar nivel');
+    await press('Jugar');
     await press('Carta oculta 1');
     await press('Carta oculta 2');
     expect(await screen.findByRole('alert')).toBeOnTheScreen();
@@ -694,7 +696,11 @@ describe('Juego con el servidor', () => {
     await press('Siguiente actividad');
     await fireEvent.press(await screen.findByRole('radio', { name: options[0].texto }));
     await press('Confirmar respuesta');
-    await press('Siguiente actividad');
+    expect(screen.getByText('¿Qué debe hacerse?')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: options[0].texto })).toBeDisabled();
+    const questionFeedbackModal = screen.getByTestId('question-feedback-modal');
+    expect(questionFeedbackModal.props.visible).toBe(true);
+    await fireEvent.press(screen.getByTestId('question-feedback-next'));
     await fireEvent.press(await screen.findByRole('radio', { name: left[0].texto }));
     await fireEvent.press(await screen.findByRole('radio', { name: right[0].texto }));
     await press('Comprobar relación');
@@ -728,7 +734,7 @@ describe('Juego con el servidor', () => {
       ),
     );
     await act(() => startSessionForTests(liveSession('beto')));
-    expect(await screen.findByRole('button', { name: 'Iniciar nivel' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'Jugar' })).toBeOnTheScreen();
     await act(() => finishOld(reply({ intento: liveAttempt(memory, 0) })));
     expect(screen.queryByRole('button', { name: 'Carta oculta 1' })).toBeNull();
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/attempts/' + attemptId))).toBe(
@@ -760,6 +766,6 @@ describe('Juego con el servidor', () => {
     expect(fetcher.mock.calls.filter(([url, options]) =>
       String(url).includes('/attempts') && options?.method === 'POST',
     )).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: 'Iniciar nivel' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Jugar' })).toBeNull();
   });
 });

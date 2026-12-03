@@ -22,7 +22,7 @@ import { WordSearchGame } from '@/components/activities/word-search-game';
 import { AlertDialog } from '@/components/alert/alert-dialog';
 import { PrimaryButton } from '@/components/primary-button';
 import { parseEconomy, type Economy } from '@/data/economy-api';
-import { gameplayError, getRewardCardName } from '@/data/game-api';
+import { gameplayError, getRewardCardName, type GameExecution } from '@/data/game-api';
 import { getLearningUnits } from '@/data/learning-path-api';
 import { playerRequest } from '@/data/player-request';
 import { useLiveAttempt } from '@/hooks/use-live-attempt';
@@ -45,6 +45,9 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
   const [card, setCard] = useState<string | null>(null);
   const [economy, setEconomy] = useState<{ value: Economy; receivedAt: number } | null>(null);
   const [economyError, setEconomyError] = useState<unknown>(null);
+  const [answeredQuestion, setAnsweredQuestion] = useState<
+    Extract<GameExecution, { type: 'PREGUNTAS' }> | null
+  >(null);
   const [revision, setRevision] = useState(0);
   const active = attempt?.status === 'EN_CURSO';
   const wait = useRetryCountdown(flow.retryAt ? { retryAt: flow.retryAt } : null);
@@ -145,6 +148,8 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
   const playable = active && board && board.id === attempt.executionId ? board : null;
   const activityEnded = feedback && feedback.outcome !== 'EN_CURSO' && active;
   const questionAnswered = feedback?.explanation != null && active;
+  const questionFeedbackVisible = questionAnswered && !!answeredQuestion && !error && !busy;
+  const visibleGame = questionAnswered && answeredQuestion ? answeredQuestion : playable;
   const blocked = busy || pending || !!error;
   const inputs = {
     blocked,
@@ -230,7 +235,7 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
             />
           ) : preview?.canStart ? (
             <PrimaryButton
-              label={preview?.level.status === 'completed' ? 'Practicar nivel' : 'Iniciar nivel'}
+              label={preview?.level.status === 'completed' ? 'Volver a jugar' : 'Jugar'}
               onPress={start}
             />
           ) : (
@@ -238,15 +243,7 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
               {preview?.blockers.join('\n') || 'Este nivel no está disponible por el momento.'}
             </Text>
           ))}
-        {!active && !pending && !busy && !result && (
-          <>
-            {flow.latest && !attempt && (
-              <PrimaryButton label="Ver último resultado" onPress={flow.showLatest} />
-            )}
-            <PrimaryButton label="Volver al camino" onPress={dismiss} />
-          </>
-        )}
-        {feedback && active && !error && (
+        {feedback && active && !error && !questionAnswered && (
           <Text
             accessibilityLiveRegion="polite"
             style={[typography.body, { color: colors.textPrimary }]}>
@@ -260,42 +257,54 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
             {feedback.explanation ? ` ${feedback.explanation}` : ''}
           </Text>
         )}
-        {(activityEnded || questionAnswered) && !error && !busy && (
-          <PrimaryButton
-            label={activityEnded ? 'Siguiente actividad' : 'Siguiente pregunta'}
-            onPress={flow.clearFeedback}
-          />
-        )}
-        {playable && !activityEnded && !questionAnswered && (
-          <View key={playable.id}>
-            {playable.type === 'MEMORAMA' && (
+        {(activityEnded || questionAnswered) &&
+          !questionAnswered &&
+          !error &&
+          !busy && (
+            <PrimaryButton
+              label={activityEnded ? 'Siguiente actividad' : 'Siguiente pregunta'}
+              onPress={flow.clearFeedback}
+            />
+          )}
+        {visibleGame && (!activityEnded || questionAnswered) && (
+          <View key={visibleGame.id}>
+            {visibleGame.type === 'MEMORAMA' && (
               <MemoramaGame
-                execution={playable.number}
+                execution={visibleGame.number}
                 wide={wide}
-                remote={{ ...inputs, board: playable, clearFeedback: flow.clearFeedback }}
+                remote={{ ...inputs, board: visibleGame, clearFeedback: flow.clearFeedback }}
               />
             )}
-            {playable.type === 'SOPA_LETRAS' && (
+            {visibleGame.type === 'SOPA_LETRAS' && (
               <WordSearchGame
                 index={(attempt?.completed ?? 0) + 1}
-                execution={playable.number}
+                execution={visibleGame.number}
                 wide={wide}
-                remote={{ ...inputs, board: playable }}
+                remote={{ ...inputs, board: visibleGame }}
                 onOutcome={noop}
               />
             )}
-            {playable.type === 'CRUCIGRAMA' && (
+            {visibleGame.type === 'CRUCIGRAMA' && (
               <CrosswordGame
-                execution={playable.number}
+                execution={visibleGame.number}
                 wide={wide}
-                remote={{ ...inputs, board: playable }}
+                remote={{ ...inputs, board: visibleGame }}
                 onOutcome={noop}
               />
             )}
-            {playable.type === 'PREGUNTAS' && (
-              <ServerQuestion key={playable.question.id} {...inputs} board={playable} />
+            {visibleGame.type === 'PREGUNTAS' && (
+              <ServerQuestion
+                key={visibleGame.question.id}
+                {...inputs}
+                blocked={blocked || !!questionAnswered}
+                board={visibleGame}
+                submit={(answer) => {
+                  setAnsweredQuestion(visibleGame);
+                  flow.answer(answer);
+                }}
+              />
             )}
-            {playable.type === 'RELACIONAR' && <ServerMatching {...inputs} board={playable} />}
+            {visibleGame.type === 'RELACIONAR' && <ServerMatching {...inputs} board={visibleGame} />}
           </View>
         )}
         {active && (
@@ -306,6 +315,15 @@ export function LiveLevelAttempt({ levelId, sessionId }: { levelId: string; sess
           />
         )}
       </ScrollView>
+      <AlertDialog
+        testID="question-feedback-modal"
+        visible={questionFeedbackVisible}
+        title={feedback?.correct ? '¡Respuesta correcta!' : 'Respuesta incorrecta'}
+        message={feedback?.explanation ?? ''}
+        primaryLabel={activityEnded ? 'Siguiente actividad' : 'Siguiente pregunta'}
+        primaryTestID="question-feedback-next"
+        onPrimary={flow.clearFeedback}
+      />
       <AlertDialog
         visible={exit && active}
         title="¿Salir del nivel?"

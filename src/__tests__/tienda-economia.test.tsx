@@ -72,7 +72,7 @@ describe('Tienda de vidas', () => {
     const blocked = select('5 vidas por 250 gemas');
     expect(blocked).toBeDisabled();
     expect(blocked.props.accessibilityHint).toBe('No disponible: Superarías el máximo de 5 vidas.');
-    expect(screen.getByText('Superarías el máximo de 5 vidas')).toBeOnTheScreen();
+    expect(screen.getByText('Superarías el máximo de 5 vidas')).toHaveStyle({ color: '#331207' });
     expect(screen.getByLabelText('Precio: 250 gemas')).toBeOnTheScreen();
   });
 
