@@ -114,6 +114,7 @@ describe('Camino de aprendizaje con cuenta real', () => {
     );
     await renderRouter(routes);
     expect(await screen.findByText('Todavía no hay niveles publicados.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Historial de intentos' })).toBeNull();
     expect(screen.queryByText('Sesgo Algorítmico e IA')).toBeNull();
   });
 
@@ -142,7 +143,7 @@ describe('Camino de aprendizaje con cuenta real', () => {
     expect(await screen.findByText('Completa el nivel anterior para continuar.')).toBeOnTheScreen();
     expect(screen.getByText('Necesitas una vida disponible.')).toBeOnTheScreen();
     expect(screen.getByText('+173 gemas')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Iniciar nivel' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Jugar' })).toBeNull();
     await press('Cerrar');
     expect(await screen.findByText(unit.nombre)).toBeOnTheScreen();
     expect(pathReads).toBe(2);

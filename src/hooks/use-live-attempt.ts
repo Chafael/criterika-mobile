@@ -10,7 +10,6 @@ import {
   getAttempt,
   getCurrentAttempt,
   getExecution,
-  getLatestAttempt,
   heartbeat,
   startAttempt,
   type GameAnswer,
@@ -50,7 +49,6 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
   const [preview, setPreview] = useState<LivePreview | null>(null);
   const [attempt, setAttempt] = useState<GameAttempt | null>(null);
   const [other, setOther] = useState<GameAttempt | null>(null);
-  const [latest, setLatest] = useState<GameAttempt | null>(null);
   const [board, setBoard] = useState<GameExecution | null>(null);
   const [feedback, setFeedback] = useState<GameAnswerResult | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -155,8 +153,6 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
           await reconcile(active.current);
         } else if (!active.current) {
           setOther(current);
-          const previous = await getLatestAttempt(sessionId, levelId);
-          if (isCurrent()) setLatest(previous?.status === 'EN_CURSO' ? null : previous);
         }
         if (isCurrent()) {
           needsSync.current = false;
@@ -348,7 +344,6 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
   return {
     preview,
     attempt,
-    latest,
     other,
     board,
     feedback,
@@ -363,8 +358,5 @@ export function useLiveAttempt(levelId: string, sessionId: string) {
     abandon,
     retry,
     clearFeedback: () => setFeedback(null),
-    showLatest: () => {
-      if (latest) void run(async () => applyAttempt(await getAttempt(sessionId, latest.id)));
-    },
   };
 }

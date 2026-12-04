@@ -77,10 +77,11 @@ export function LifePackageCard({
             ? {
                 face: colors.surfaceLocked,
                 shadow: colors.surfaceLocked,
-                label: colors.surfaceLockedLabel,
+                label: colors.textPrimary,
               }
             : undefined
         }
+        style={blocked ? styles.blockedButton : undefined}
         trailing={blocked || buying ? undefined : <icons.arrowForward color={colors.onPrimary} />}
         onPress={onSelect}
       />
@@ -100,6 +101,7 @@ const styles = StyleSheet.create({
   },
   text: { flex: 1, gap: spacing.xxs },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
+  blockedButton: { opacity: 1 },
   badge: {
     borderRadius: radii.full,
     overflow: 'hidden',

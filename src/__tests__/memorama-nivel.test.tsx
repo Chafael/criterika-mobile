@@ -99,7 +99,7 @@ describe('Nivel de prueba', () => {
   it('recorre las cinco actividades, conserva el tablero al cancelar y premia la primera aprobación', async () => {
     await renderRouter(routes);
     await press('Nivel 3: Discriminación algorítmica. Nivel actual activo.');
-    await press('Iniciar nivel');
+    await press('Jugar');
     expect(screen).toHavePathname('/nivel/u2-n3');
     await press('Carta oculta 1');
     await press('Salir del nivel');
@@ -126,7 +126,7 @@ describe('Nivel de prueba', () => {
       }),
     ).toBeOnTheScreen();
     await press('Nivel 3: Discriminación algorítmica. Completado con éxito.');
-    expect(screen.getByRole('button', { name: 'Practicar nivel' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Volver a jugar' })).toBeOnTheScreen();
   });
 
   it('difiere la recuperación, consume una vida por fallo final y permite reintentar o salir', async () => {

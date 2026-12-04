@@ -19,6 +19,8 @@ export type AlertCardProps = AlertContent & {
   variant: AlertVariant;
   /** Dialog only. */
   primaryLabel?: string;
+  /** Dialog only. */
+  primaryTestID?: string;
   onPrimary?: () => void;
   /** Dialog only: the primary action is not available yet (its label says why). */
   primaryDisabled?: boolean;
@@ -62,6 +64,7 @@ export function AlertCard({
   message,
   mascot,
   primaryLabel = 'Aceptar',
+  primaryTestID,
   onPrimary,
   primaryDisabled = false,
   secondaryLabel,
@@ -132,6 +135,7 @@ export function AlertCard({
       <PrimaryButton
         label={primaryLabel}
         onPress={onPrimary ?? noop}
+        testID={primaryTestID}
         palette={buttonPalettes[tone]}
         height={DIALOG_BUTTON_HEIGHT}
         labelStyle={authTypography.alertButton}

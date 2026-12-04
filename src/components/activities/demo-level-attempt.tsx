@@ -197,7 +197,10 @@ export function DemoLevelAttempt({
           {started === null ? (
             <ActivityIndicator accessibilityLabel="Preparando el nivel" color={palette.primary} />
           ) : (
-            <PrimaryButton label="Iniciar nivel" onPress={restart} />
+            <PrimaryButton
+              label={level.status === 'completed' ? 'Volver a jugar' : 'Jugar'}
+              onPress={restart}
+            />
           )}
         </View>
       </SafeAreaView>
